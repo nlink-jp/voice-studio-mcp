@@ -50,14 +50,16 @@ cmd (cobra: serve/doctor/version)
               synth ──► engine, script, workspace
               job   ──► toolerr only (synthesis injected as Run closures)
               master──► script, synth (WAV parsing), workspace
-mcpserver ──► jsonrpc, transport, toolerr   (the protocol layer knows no domain)
+mcpserver ──► nlink-jp/mcp, transport, toolerr   (the protocol layer knows no domain)
 ```
 
-- External Go dependencies: `cobra` and `nlink-jp/toml` (strict: an unknown
-  key is an error) only. The engine
+- External Go dependencies: `cobra`, `nlink-jp/toml` (strict: an unknown
+  key is an error), `nlink-jp/pathguard` and `nlink-jp/mcp` (the MCP
+  protocol, both eras; ADR-0016) only. The engine
   and ffmpeg are **runtime** dependencies, never code dependencies.
-- The skeleton (transport/jsonrpc/mcpserver/toolerr/logging/e2e harness) is
-  the org-standard pattern ported from data-toolbox-mcp.
+- The skeleton (transport/mcpserver/toolerr/logging/e2e harness) is the
+  org-standard pattern ported from data-toolbox-mcp; since ADR-0016 the
+  protocol itself is nlink-jp/mcp's.
 
 ## 3. Data flow
 

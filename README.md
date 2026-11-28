@@ -42,6 +42,13 @@ Japanese audio only — other languages are out of scope.
 - **Engine lifecycle management** — spawns the AivisSpeech Engine on
   startup and reaps it on shutdown (or attaches to one that is already
   running).
+- **Both eras of the MCP protocol** — the 2026-07-28 revision (clients that
+  probe with `server/discover`) and the earlier `initialize` handshake
+  (2025-11-25, 2025-06-18, 2024-11-05), through the organization's module
+  [nlink-jp/mcp](https://github.com/nlink-jp/mcp). A `master` the client
+  cancels places nothing; requests piped in are all answered before the
+  server exits at end of input.
+  ([ADR-0016](docs/en/adr/0016-mcp-through-nlink-jp-mcp.md))
 
 ## Requirements
 

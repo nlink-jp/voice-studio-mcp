@@ -48,13 +48,14 @@ cmd (cobra: serve/doctor/version)
               synth ──► engine, script, workspace
               job   ──► toolerr のみ(Run クロージャで synth を注入)
               master──► script, synth(WAV解析), workspace
-mcpserver ──► jsonrpc, transport, toolerr   (プロトコル層はドメインを知らない)
+mcpserver ──► nlink-jp/mcp, transport, toolerr   (プロトコル層はドメインを知らない)
 ```
 
-- 外部 Go 依存は `cobra` と `nlink-jp/toml`(厳格: 未知のキーはエラー)のみ。エンジンと ffmpeg は
+- 外部 Go 依存は `cobra`・`nlink-jp/toml`(厳格: 未知のキーはエラー)・`nlink-jp/pathguard`・`nlink-jp/mcp`(MCP のプロトコル、新旧両方の時代。ADR-0016)のみ。エンジンと ffmpeg は
   **ランタイム依存**(コード依存にしない)。
-- 骨格(transport/jsonrpc/mcpserver/toolerr/logging/e2e ハーネス)は
-  data-toolbox-mcp から移植した組織共通パターン。
+- 骨格(transport/mcpserver/toolerr/logging/e2e ハーネス)は
+  data-toolbox-mcp から移植した組織共通パターン。ADR-0016 からは、
+  プロトコルそのものは nlink-jp/mcp が受け持つ。
 
 ## 3. データフロー
 

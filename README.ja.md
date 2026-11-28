@@ -41,6 +41,13 @@ multi-actor-narration スキルがポッドキャスト・パネル・ニュー�
   チャプター付き)、クレジットファイル自動生成。
 - **エンジンライフサイクル管理** — 起動時に AivisSpeech Engine を
   spawn し終了時に回収(起動済みのエンジンがあれば attach)。
+- **MCP の新旧両方の時代** — 2026-07-28 版（`server/discover` で探る
+  クライアント）と、それより前の `initialize` の握手（2025-11-25・
+  2025-06-18・2024-11-05）を、組織の共通モジュール
+  [nlink-jp/mcp](https://github.com/nlink-jp/mcp) で話す。クライアントが
+  取り消した `master` は何も置かない。パイプで流し込んだ要求には、入力の
+  終わりで終了する前にすべて答える。
+  （[ADR-0016](docs/ja/adr/0016-mcp-through-nlink-jp-mcp.ja.md)）
 
 ## 動作要件
 

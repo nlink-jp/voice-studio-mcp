@@ -13,7 +13,8 @@ Six tools: `list_speakers`, `register_dictionary`, `synthesize_script`
 `master` (ffmpeg concat + loudnorm + mp3/m4b + credits). Fully local;
 no cloud, no credentials. Skeleton ported from `data-toolbox-mcp`.
 Dependencies: `cobra`, `nlink-jp/toml` (strict: an unknown key is an
-error) only (engine and ffmpeg are runtime dependencies).
+error), `nlink-jp/pathguard` and `nlink-jp/mcp` (the MCP protocol, both
+eras; ADR-0016) only (engine and ffmpeg are runtime dependencies).
 
 ## Build & test
 
@@ -45,9 +46,12 @@ v1 targets darwin/arm64 only (PLATFORMS in the Makefile).
 - `cmd/` — cobra commands: `serve` (default), `doctor`, `version` (also
   reachable as the `--version` flag, which the org homebrew formula tests);
   `tools_registry.go` wires Deps after the engine is up
-- `internal/jsonrpc/`, `internal/transport/`, `internal/mcpserver/`,
-  `internal/toolerr/`, `internal/logging/` — MCP skeleton (ported verbatim
-  from data-toolbox-mcp)
+- `internal/transport/`, `internal/mcpserver/`, `internal/toolerr/`,
+  `internal/logging/` — MCP skeleton (ported from data-toolbox-mcp). Since
+  ADR-0016 `mcpserver` is a thin layer over nlink-jp/mcp's
+  `server.ToolServer` (both MCP eras) and `transport` only holds
+  stdin/stdout; `internal/jsonrpc` is gone. Tests open the server with the
+  module's `client`; a cancelled `master` places nothing.
 - `internal/config/` — sectioned TOML, strict decode (unknown keys fail),
   `[[speaker_metadata]]` = hand-maintained model license registry
 - `internal/workspace/` — one work = one workspace under the caller's `work_dir`;
@@ -182,7 +186,7 @@ v1 targets darwin/arm64 only (PLATFORMS in the Makefile).
 - **ADR-0010**: "the server works in the workplace the agent prepared" —
   optional stateless `work_dir` param on all workspace tools;
   ALL workspace I/O goes through os.Root (Go 1.25 floor); ffmpeg inputs
-  re-verified via Lstat pre-spawn; `get_usage` + initialize instructions
+  re-verified via Lstat pre-spawn; `get_usage` + MCP instructions
   for skill-less clients (`internal/tools/usage.md`, coherence-tested)
 - **ADR-0011**: the bundled skill is the single **multi-actor-narration**
   skill — five formats over one pipeline (talk-podcast / panel-discussion /
