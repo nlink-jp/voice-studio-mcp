@@ -29,6 +29,9 @@ type fakeRunner struct {
 	// by base name, as it was at the call — the master works in a private
 	// directory that is gone afterwards.
 	inputs map[string]string
+	// afterCall runs after the n-th call (1-based) has done its work: a
+	// test cancels there.
+	afterCall func(n int)
 }
 
 func (f *fakeRunner) Run(ctx context.Context, name string, args []string) ([]byte, []byte, int, error) {
@@ -48,6 +51,9 @@ func (f *fakeRunner) Run(ctx context.Context, name string, args []string) ([]byt
 	}
 	out := args[len(args)-1]
 	_ = os.WriteFile(out, []byte("fake-output"), 0o644)
+	if f.afterCall != nil {
+		f.afterCall(len(f.cmds))
+	}
 	return nil, nil, 0, nil
 }
 
@@ -180,6 +186,28 @@ func TestBuildMP3(t *testing.T) {
 	if !strings.Contains(string(creditsBody), "AivisSpeech:MockNarrator") ||
 		!strings.Contains(string(creditsBody), "WARNING") {
 		t.Errorf("credits file: %s", creditsBody)
+	}
+}
+
+// A master cancelled while its final encode ran places neither the master
+// nor its credits (server-migration §5).
+func TestBuildCancelledAtTheEndPlacesNothing(t *testing.T) {
+	ws := seed(t, testLines)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// 1 silence + the final encode: cancel as the encode finishes.
+	m := newMaster(&fakeRunner{afterCall: func(n int) {
+		if n == 2 {
+			cancel()
+		}
+	}})
+	if _, err := m.Build(ctx, ws, "ep1", testLines, testCastingTable, Options{Format: "mp3"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Build = %v, want the cancellation", err)
+	}
+	for _, name := range []string{"ep1.mp3", "ep1.credits.txt"} {
+		if _, err := os.Stat(ws.Path(workspace.DirMaster, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("a cancelled master left %s: %v", name, err)
+		}
 	}
 }
 

@@ -215,6 +215,11 @@ func (m *Master) Build(ctx context.Context, ws *workspace.Workspace, scriptStem 
 	if err := m.runFFmpeg(ctx, concatArgs(listPath, metadataPath, opts.Format, rendered, ln, bitrate)); err != nil {
 		return Result{}, err
 	}
+	// A master cancelled while its last ffmpeg ran places nothing — neither
+	// the master nor its credits (server-migration §5): the caller is gone.
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
 	if err := ws.PlaceFile(outRel, rendered); err != nil {
 		return Result{}, err
 	}
