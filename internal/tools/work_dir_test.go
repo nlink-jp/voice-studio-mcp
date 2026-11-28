@@ -182,6 +182,6 @@ func TestUsageCoherence(t *testing.T) {
 		}
 	}
 	if !strings.Contains(Instructions, "get_usage") {
-		t.Errorf("initialize instructions must point at get_usage")
+		t.Errorf("instructions must point at get_usage")
 	}
 }

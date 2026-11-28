@@ -108,12 +108,12 @@ func TestE2E_FullProductionFlow(t *testing.T) {
 	}
 
 	// tools/list exposes all six tools.
-	res, err := h.Call("tools/list", nil, 5*time.Second)
+	names, err := h.ToolNames(5 * time.Second)
 	if err != nil {
 		t.Fatalf("tools/list: %v", err)
 	}
 	for _, tool := range []string{"list_speakers", "register_dictionary", "synthesize_script", "synthesize_line", "check_job", "master"} {
-		if !strings.Contains(string(res), `"name":"`+tool+`"`) {
+		if !strings.Contains(" "+strings.Join(names, " ")+" ", " "+tool+" ") {
 			t.Errorf("tools/list missing %s", tool)
 		}
 	}

@@ -1,7 +1,8 @@
 //go:build e2e
 
 // Package e2e drives the built voice-studio-mcp binary end-to-end over its
-// stdio JSON-RPC interface, acting as a dummy MCP client.
+// stdio, opened with nlink-jp/mcp's client as a real MCP client opens it
+// (organization ADR-030 §6).
 //
 // Run via `make test-e2e`, or manually:
 //
@@ -9,16 +10,18 @@
 package e2e
 
 import (
-	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/nlink-jp/mcp"
+	"github.com/nlink-jp/mcp/client"
 )
 
 // Harness owns one running server process.
@@ -26,8 +29,8 @@ type Harness struct {
 	t      *testing.T
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
-	lines  chan []byte
-	nextID atomic.Int64
+	stdout io.Reader
+	cl     *client.Client
 	// Home is the server's HOME when Start replaced it, empty otherwise.
 	Home string
 }
@@ -93,121 +96,75 @@ func start(t *testing.T, binary, configPath, home string) *Harness {
 		t.Fatalf("start %s: %v", binary, err)
 	}
 
-	lines := make(chan []byte, 16)
-	go func() {
-		defer close(lines)
-		scanner := bufio.NewScanner(stdout)
-		scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
-		for scanner.Scan() {
-			b := make([]byte, len(scanner.Bytes()))
-			copy(b, scanner.Bytes())
-			lines <- b
-		}
-	}()
-
-	h := &Harness{t: t, cmd: cmd, stdin: stdin, lines: lines, Home: home}
+	h := &Harness{t: t, cmd: cmd, stdin: stdin, stdout: stdout, Home: home}
 	t.Cleanup(h.Close)
 	return h
 }
 
 // Close ends the server (stdin EOF → clean shutdown) and reaps it.
 func (h *Harness) Close() {
+	if h.cl != nil {
+		_ = h.cl.Close()
+	}
 	_ = h.stdin.Close()
 	_ = h.cmd.Wait()
 }
 
-// Call sends one JSON-RPC request and waits for its response.
-func (h *Harness) Call(method string, params any, timeout time.Duration) (json.RawMessage, error) {
-	id := h.nextID.Add(1)
-	req := map[string]any{
-		"jsonrpc": "2.0",
-		"id":      id,
-		"method":  method,
-	}
-	if params != nil {
-		req["params"] = params
-	}
-	if err := json.NewEncoder(h.stdin).Encode(req); err != nil {
-		return nil, fmt.Errorf("send request: %w", err)
-	}
-
-	deadline := time.After(timeout)
-	for {
-		select {
-		case line, ok := <-h.lines:
-			if !ok {
-				return nil, fmt.Errorf("server stdout closed before response (method=%s id=%d)", method, id)
-			}
-			var resp struct {
-				ID     json.Number     `json:"id"`
-				Result json.RawMessage `json:"result"`
-				Error  *struct {
-					Code    int    `json:"code"`
-					Message string `json:"message"`
-				} `json:"error"`
-			}
-			if err := json.Unmarshal(line, &resp); err != nil {
-				return nil, fmt.Errorf("parse response: %w (line=%q)", err, string(line))
-			}
-			respID, err := resp.ID.Int64()
-			if err != nil || respID != id {
-				continue // out-of-order; skip
-			}
-			if resp.Error != nil {
-				return nil, fmt.Errorf("rpc error %d: %s", resp.Error.Code, resp.Error.Message)
-			}
-			return resp.Result, nil
-		case <-deadline:
-			return nil, fmt.Errorf("timeout after %v waiting for response (method=%s id=%d)", timeout, method, id)
-		}
-	}
-}
-
-// Initialize performs the MCP handshake.
+// Initialize opens the server with nlink-jp/mcp's client.
 func (h *Harness) Initialize() error {
 	return h.InitializeWithTimeout(10 * time.Second)
 }
 
-// InitializeWithTimeout performs the MCP handshake with a custom timeout.
-// The server answers initialize only after the engine is ready, so managed
-// mode with a cold engine (first model load) needs minutes, not seconds.
+// InitializeWithTimeout opens the server, waiting up to timeout: with a real
+// engine the server answers only once the engine is up.
 func (h *Harness) InitializeWithTimeout(timeout time.Duration) error {
-	_, err := h.Call("initialize", map[string]any{
-		"protocolVersion": "2024-11-05",
-		"capabilities":    map[string]any{},
-		"clientInfo":      map[string]any{"name": "e2e", "version": "1"},
-	}, timeout)
+	conn, err := client.NewLineConn(h.stdout, h.stdin, func() { _ = h.cmd.Process.Kill() }, client.LineOptions{})
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(h.stdin).Encode(map[string]any{
-		"jsonrpc": "2.0",
-		"method":  "notifications/initialized",
-	})
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cl, err := client.Open(ctx, conn, client.Options{Client: mcp.Implementation{Name: "e2e", Version: "1"}})
+	if err != nil {
+		return err
+	}
+	h.cl = cl
+	return nil
 }
 
-// CallTool invokes tools/call and returns the first content block plus the
-// isError flag.
+// ToolNames lists the tools the server registered.
+func (h *Harness) ToolNames(timeout time.Duration) ([]string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	list, err := h.cl.ListTools(ctx)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(list.Tools))
+	for _, tl := range list.Tools {
+		names = append(names, tl.Name)
+	}
+	return names, nil
+}
+
+// CallTool calls one tool and returns the text of its first content block
+// and isError. A protocol error is err.
 func (h *Harness) CallTool(name string, arguments any, timeout time.Duration) (json.RawMessage, bool, error) {
-	res, err := h.Call("tools/call", map[string]any{
-		"name":      name,
-		"arguments": arguments,
-	}, timeout)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	res, err := h.cl.CallTool(ctx, name, arguments, nil)
 	if err != nil {
 		return nil, false, err
 	}
-	var wrap struct {
-		Content []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"content"`
-		IsError bool `json:"isError"`
+	if len(res.Content) == 0 {
+		return nil, res.IsError, fmt.Errorf("tools/call returned no content")
 	}
-	if err := json.Unmarshal(res, &wrap); err != nil {
-		return nil, false, fmt.Errorf("parse tools/call result: %w", err)
+	var block struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
 	}
-	if len(wrap.Content) == 0 {
-		return nil, wrap.IsError, fmt.Errorf("tools/call returned no content")
+	if err := json.Unmarshal(res.Content[0], &block); err != nil {
+		return nil, res.IsError, fmt.Errorf("parse content block: %w", err)
 	}
-	return json.RawMessage(wrap.Content[0].Text), wrap.IsError, nil
+	return json.RawMessage(block.Text), res.IsError, nil
 }

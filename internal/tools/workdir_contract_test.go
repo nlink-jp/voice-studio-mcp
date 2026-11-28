@@ -83,13 +83,13 @@ func TestWorkDirIsRequiredWhereverItIsDeclared(t *testing.T) {
 func TestInstructionsNameTheWorkDirContract(t *testing.T) {
 	for _, want := range []string{"work_dir", "absolute", "required"} {
 		if !strings.Contains(Instructions, want) {
-			t.Errorf("the initialize instructions do not mention %q; a model that "+
+			t.Errorf("the instructions do not mention %q; a model that "+
 				"reads only this will omit an argument every tool requires", want)
 		}
 	}
 	for _, old := range retiredWorkDirNames {
 		if strings.Contains(Instructions, old) {
-			t.Errorf("the initialize instructions name %q; the name is work_dir", old)
+			t.Errorf("the instructions name %q; the name is work_dir", old)
 		}
 	}
 }

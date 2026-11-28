@@ -1,8 +1,6 @@
 package tools
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -55,8 +53,6 @@ func newHarness(t *testing.T) *testHarness {
 	return &testHarness{t: t, deps: deps, mock: mock, root: root}
 }
 
-// callTool drives a full MCP round-trip for one tools/call and returns the
-// first content block plus the isError flag.
 // toolsTakingWorkDir are the tools that address a workspace, and therefore
 // name the caller's work directory on every call (organization ADR-021).
 var toolsTakingWorkDir = map[string]bool{
@@ -64,6 +60,9 @@ var toolsTakingWorkDir = map[string]bool{
 	"register_dictionary": true, "master": true,
 }
 
+// callTool drives a full MCP round-trip for one tools/call, through
+// nlink-jp/mcp's client, and returns the first content block plus the
+// isError flag.
 func (h *testHarness) callTool(name string, args any) (json.RawMessage, bool) {
 	h.t.Helper()
 	// Tests that are not about the work directory say nothing about it and
@@ -78,39 +77,13 @@ func (h *testHarness) callTool(name string, args any) (json.RawMessage, bool) {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	req := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"` + name + `","arguments":` + string(argJSON) + `}}` + "\n"
-
-	var out bytes.Buffer
-	tr := transport.NewStdioTransport(strings.NewReader(req), &out)
-	srv := mcpserver.New("voice-studio-mcp", "test", tr, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	Register(srv, h.deps)
-	if err := srv.Serve(context.Background()); err != nil {
-		h.t.Fatalf("serve: %v", err)
-	}
-
-	var resp struct {
-		Result struct {
-			Content []struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
-			} `json:"content"`
-			IsError bool `json:"isError"`
-		} `json:"result"`
-		Error *struct {
-			Code    int    `json:"code"`
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &resp); err != nil {
-		h.t.Fatalf("parse response: %v\n%s", err, out.String())
-	}
-	if resp.Error != nil {
-		h.t.Fatalf("jsonrpc error: %+v", resp.Error)
-	}
-	if len(resp.Result.Content) == 0 {
-		h.t.Fatalf("no content in result: %s", out.String())
-	}
-	return json.RawMessage(resp.Result.Content[0].Text), resp.Result.IsError
+	cl := openServer(h.t, func(tr *transport.StdioTransport) *mcpserver.Server {
+		srv := mcpserver.New("voice-studio-mcp", "test", tr, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		Register(srv, h.deps)
+		return srv
+	})
+	text, isErr := callText(h.t, cl, name, string(argJSON))
+	return json.RawMessage(text), isErr
 }
 
 // errCode extracts the structured code from an isError result body.
