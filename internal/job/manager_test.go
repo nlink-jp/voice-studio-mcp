@@ -180,3 +180,36 @@ func TestFinishedJobEviction(t *testing.T) {
 		t.Errorf("most recent job must survive: %v", err)
 	}
 }
+
+// A cancelled job waits for the lines already in flight before it is
+// recorded as ended, and Wait returns only once it has: a server waits for
+// it before it stops the engine.
+func TestACancelledJobWaitsForItsLinesInFlight(t *testing.T) {
+	m := NewManager(1)
+	ctx, cancel := context.WithCancel(context.Background())
+	started, finished := make(chan struct{}), make(chan struct{})
+	items := []Item{
+		{LineID: 1, Run: func(ctx context.Context) (bool, error) {
+			close(started)
+			<-ctx.Done()
+			time.Sleep(100 * time.Millisecond) // the line's atomic write
+			close(finished)
+			return false, ctx.Err()
+		}},
+		{LineID: 2, Run: func(context.Context) (bool, error) { return false, nil }},
+	}
+	m.Submit(ctx, t.TempDir(), items)
+	<-started
+	if m.Wait(20 * time.Millisecond) {
+		t.Fatal("Wait returned while a line was running")
+	}
+	cancel()
+	if !m.Wait(5 * time.Second) {
+		t.Fatal("Wait timed out after the cancellation")
+	}
+	select {
+	case <-finished:
+	default:
+		t.Fatal("the job ended before its line in flight finished")
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -69,11 +70,31 @@ func runServe(cmd *cobra.Command, args []string) error {
 		}
 	}()
 
-	registerTools(srv, cfg, client, logger)
+	// Batch jobs run under a ctx of their own beneath the server's, cancelled
+	// and drained once Serve returns — before the deferred sup.Stop stops the
+	// engine they synthesize with (drainJobs).
+	jobCtx, cancelJobs := context.WithCancel(ctx)
+	jobs := registerTools(srv, cfg, client, logger, jobCtx)
 
 	logger.Info("serving MCP over stdio", "version", Version, "engine", cfg.Engine.URL)
 	// Serve returns nil for EOF and for a signal's cancellation.
-	return srv.Serve(ctx)
+	err = srv.Serve(ctx)
+	drainJobs(cancelJobs, jobs, logger)
+	return err
+}
+
+// jobDrain bounds how long the server waits, on its way out, for cancelled
+// jobs to finish the lines in flight.
+const jobDrain = 30 * time.Second
+
+// drainJobs cancels the batch jobs and waits for them to unwind. A client
+// that closed stdin can no longer collect a job's result, so EOF cancels them
+// as a signal does.
+func drainJobs(cancel context.CancelFunc, jobs interface{ Wait(time.Duration) bool }, logger *slog.Logger) {
+	cancel()
+	if !jobs.Wait(jobDrain) {
+		logger.Warn("cancelled jobs did not finish within the drain bound", "bound", jobDrain)
+	}
 }
 
 // notifyContext is signal.NotifyContext, and serveStdin and serveStdout the

@@ -9,6 +9,7 @@ import (
 
 	"github.com/nlink-jp/voice-studio-mcp/internal/config"
 	"github.com/nlink-jp/voice-studio-mcp/internal/engine"
+	"github.com/nlink-jp/voice-studio-mcp/internal/job"
 	"github.com/nlink-jp/voice-studio-mcp/internal/mcpserver"
 	"github.com/nlink-jp/voice-studio-mcp/internal/synth"
 	"github.com/nlink-jp/voice-studio-mcp/internal/tools"
@@ -18,8 +19,9 @@ import (
 
 // registerTools wires the MCP tools onto the server. Called after the engine
 // is reachable, so the engine version (part of every cache key) can be read
-// synchronously here.
-func registerTools(srv *mcpserver.Server, cfg *config.Config, client *engine.Client, logger *slog.Logger) {
+// synchronously here. Batch jobs run under jobCtx; the job manager is
+// returned for serve to drain on its way out.
+func registerTools(srv *mcpserver.Server, cfg *config.Config, client *engine.Client, logger *slog.Logger, jobCtx context.Context) *job.Manager {
 	engineVersion := "unknown"
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	if v, err := client.Version(ctx); err == nil {
@@ -29,7 +31,11 @@ func registerTools(srv *mcpserver.Server, cfg *config.Config, client *engine.Cli
 	}
 	cancel()
 
-	tools.Register(srv, newToolDeps(cfg, client, engineVersion, logger))
+	deps := newToolDeps(cfg, client, engineVersion, logger)
+	deps.JobCtx = jobCtx
+	deps.Jobs = job.NewManager(cfg.Synthesis.Concurrency)
+	tools.Register(srv, deps)
+	return deps.Jobs
 }
 
 // newToolDeps assembles what every tool shares. It is the only place

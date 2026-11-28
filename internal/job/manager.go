@@ -87,6 +87,9 @@ type Manager struct {
 
 	mu   sync.Mutex
 	jobs map[string]*jobState
+	// running counts the jobs whose goroutine has not returned; Wait waits
+	// on it.
+	running sync.WaitGroup
 }
 
 // NewManager creates a Manager allowing `concurrency` simultaneous line
@@ -118,8 +121,27 @@ func (m *Manager) Submit(ctx context.Context, outputDir string, items []Item) st
 	m.evictLocked()
 	m.mu.Unlock()
 
-	go m.run(ctx, js, items)
+	m.running.Add(1)
+	go func() {
+		defer m.running.Done()
+		m.run(ctx, js, items)
+	}()
 	return id
+}
+
+// Wait waits up to timeout for every job's goroutine to return, and reports
+// whether they all did. A server calls it after cancelling the jobs' ctx on
+// its way out, so the lines in flight finish their writes before the engine
+// is stopped and the process exits.
+func (m *Manager) Wait(timeout time.Duration) bool {
+	done := make(chan struct{})
+	go func() { m.running.Wait(); close(done) }()
+	select {
+	case <-done:
+		return true
+	case <-time.After(timeout):
+		return false
+	}
 }
 
 func (m *Manager) run(ctx context.Context, js *jobState, items []Item) {
@@ -127,6 +149,9 @@ func (m *Manager) run(ctx context.Context, js *jobState, items []Item) {
 	for _, it := range items {
 		select {
 		case <-ctx.Done():
+			// The lines already started finish (each writes atomically)
+			// before the job is recorded as ended.
+			wg.Wait()
 			js.finish(StateFailed, "server shut down while the job was running; re-run synthesize_script — cached lines are skipped automatically")
 			return
 		case m.sem <- struct{}{}:
