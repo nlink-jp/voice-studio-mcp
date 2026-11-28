@@ -28,9 +28,9 @@ repository:
    becomes the same content as before; `req.Meta` goes into the ctx.
 2. **Transport (policy §2)**: `transport.NewStdioTransport(in, out)` stays as the holder of the two streams (`In`,
    `Out`); its 1 MiB `bufio.Scanner` and read/write code go. `internal/jsonrpc` goes.
-3. **Options (policy §4)**: `Workers` 1 (calls were served one at a time, and the engine is one process), `QueueDepth`
+3. **Options (policy §2)**: `Workers` 1 (calls were served one at a time, and the engine is one process), `QueueDepth`
    256; the logger is the one `internal/logging` builds, to stderr or the configured log file.
-4. **Behaviour that changes (policy §3)**:
+4. **Behaviour that changes (policy §4)**:
    - An unknown tool is -32602 instead of -32601; `ping` gets `{}` instead of -32601.
    - `tools/*` before initialize is -32602, and so are `arguments` that is not an object.
    - A request with `"id":null` gets -32600 (it was silent, as a notification).
@@ -45,8 +45,10 @@ repository:
      reaped on the signal now.
 5. **Cancellation (policy §5)**: `notifications/cancelled` cancels a synchronous call's ctx (`synthesize_line`,
    `register_dictionary`, `master`), which abandons the engine request in flight or kills the running ffmpeg; the
-   module sends no answer for the cancelled call. `synthesize_script` runs as a job under `Deps.JobCtx`, the server's
-   lifetime, so cancelling the call that submitted it does not stop it. Two writes after a cancellation are kept on
+   module sends no answer for the cancelled call. `synthesize_script` runs as a job under `Deps.JobCtx`, a ctx beneath
+   the server's (see the defects), so cancelling the call that submitted it does not stop it; once `Serve` returns
+   (a signal, or EOF, after which no client can collect a result) the jobs are cancelled and serve waits up to 30 s
+   for the lines in flight before the engine is stopped. Two writes after a cancellation are kept on
    purpose: a line synthesized before the cancellation is written with its cache entry, so the next call finds it
    cached; and `register_dictionary` writes the record of the words the engine already took, so the record and the
    engine agree (the words after the cancellation fail at once without reaching the engine).
@@ -58,6 +60,12 @@ repository:
 - **A cancelled `master` would still have placed its master and credits.** Once the module cancels calls, a `master`
   cancelled while its final encode finished went on to place `master/<name>.<format>` and the credits file. The ctx
   is now checked before either is placed (server-migration §5), with a test that fails without the fix.
+- **Batch jobs ran under no server ctx.** `Deps.JobCtx` was never set, so it fell back to `context.Background()`:
+  a signal never cancelled a running `synthesize_script`, and the managed engine was stopped under it. serve now
+  sets it to a ctx beneath the server's, cancels it once `Serve` returns, and waits for the jobs before `sup.Stop`
+  (`drainJobs`, `job.Manager.Wait`).
+- **A cancelled job was recorded as ended while its lines still ran.** It returned without waiting for the lines in
+  flight; it now waits for them. Tests cover both.
 - **AGENTS.md and the architecture document left nlink-jp/pathguard out of the dependencies.** It is listed now, with
   nlink-jp/mcp.
 

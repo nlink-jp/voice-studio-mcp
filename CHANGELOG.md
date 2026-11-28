@@ -51,6 +51,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 - A `master` cancelled as its final encode finished would still have placed
   the master and its credits; a cancelled master places nothing.
+- A signal did not cancel a running `synthesize_script`: its jobs ran under no
+  server ctx, and the engine was stopped under them. The server now cancels its
+  jobs on its way out and waits for the lines in flight before it stops the
+  engine.
 
 ## [0.7.0] - 2026-11-04
 
