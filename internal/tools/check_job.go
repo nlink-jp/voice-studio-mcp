@@ -17,7 +17,7 @@ type checkJobArgs struct {
 func registerCheckJob(ms *mcptool.Server, d *Deps) error {
 	return mcptool.Add(ms, mcptool.Tool{
 		Name: "check_job",
-		Description: "Check the progress of a synthesize_script job: state (running/done/failed), line counts, " +
+		Description: "Check the progress of a synthesize_script job: state (running/done/cancelled/failed), line counts, " +
 			"and per-line failures. Jobs do not survive a server restart — if the job_id is unknown, re-run " +
 			"synthesize_script (the cache makes that cheap).",
 		InputSchema: json.RawMessage(`{

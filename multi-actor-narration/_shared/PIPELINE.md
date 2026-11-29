@@ -119,6 +119,10 @@ master のパスと尺、`credits_path` の内容（**配布物に必ず同梱**
 | `engine_unavailable` | AivisSpeech の起動 / engine.command を確認 |
 | `engine_request_failed` | 行テキストを確認。一時的なら再試行 |
 | `job_not_found` | サーバ再起動。synthesize_script を再実行（キャッシュ差分） |
+| `too_many_jobs` | 走っている synthesize_script が 128 本ある。check_job で終わりを待ってから投げ直す |
+| `workspace_failed` | ワークスペースのファイルを開けない・書けない。work_dir が残っているか、書けるか、空きがあるかを確かめて再実行（check_job の failures にも出る） |
+| check_job の state が `cancelled` | サーバが止まった。synthesize_script を再実行（キャッシュ済みの行は飛ばす） |
+| check_job の state が `failed` | サーバの不具合（fatal_error に内容）。報告し、synthesize_script を再実行 |
 | `master_incomplete` | details.missing_line_ids を先に合成 |
 | `ffmpeg_not_found` | `brew install ffmpeg` |
 | `path_not_allowed` | ワークスペース相対パス、または有効な `work_dir`（絶対パス）を渡す。外を指すシンボリックリンクは不可 |

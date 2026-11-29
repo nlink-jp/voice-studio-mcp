@@ -24,7 +24,6 @@ const (
 	CodeInvalidScript      = "invalid_script"
 	CodeCastingUnresolved  = "casting_unresolved"
 	CodeJobNotFound        = "job_not_found"
-	CodeLineNotFound       = "line_not_found"
 	CodeFFmpegFailed       = "ffmpeg_failed"
 	CodeFFmpegNotFound     = "ffmpeg_not_found"
 	CodeMasterIncomplete   = "master_incomplete"
