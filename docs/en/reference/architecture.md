@@ -159,6 +159,8 @@ test seam.
 | [0013](../adr/0013-work-dir-contract.md) | The work directory is a required per-call `work_dir`, with no default root |
 | [0014](../adr/0014-pathguard.md) | Path judgement is left to nlink-jp/pathguard |
 | [0015](../adr/0015-skill-at-root-and-on-every-release.md) | The skill sits at the repository root and ships as `multi-actor-narration-<version>.zip` on every release; tests hold it to the server both ways |
+| [0016](../adr/0016-mcp-through-nlink-jp-mcp.md) | The MCP protocol layer is nlink-jp/mcp (both eras) |
+| [0017](../adr/0017-tool-conventions-through-mcptool.md) | The tool conventions (arguments, errors, serving, jobs) come from nlink-jp/mcptool |
 
 ## 8. Out of scope (deliberately, in v1)
 

@@ -154,6 +154,8 @@ enqueue 前バリデーションを同期で完走させるのが要点: エー�
 | [0013](../adr/0013-work-dir-contract.ja.md) | work dir は呼び出しごとの必須の `work_dir`、既定ルートは持たない |
 | [0014](../adr/0014-pathguard.ja.md) | パスの判定は nlink-jp/pathguard に任せる |
 | [0015](../adr/0015-skill-at-root-and-on-every-release.ja.md) | スキルはリポジトリ直下に置き、毎回のリリースに `multi-actor-narration-<版>.zip` で付ける。試験がサーバーと両方向から照合する |
+| [0016](../adr/0016-mcp-through-nlink-jp-mcp.ja.md) | MCP のプロトコル層は nlink-jp/mcp（新旧両方の時代を話す） |
+| [0017](../adr/0017-tool-conventions-through-mcptool.ja.md) | ツールの作法（引数・誤り・起動・ジョブ）は nlink-jp/mcptool |
 
 ## 8. スコープ外(v1 で意図的にやらないこと)
 
