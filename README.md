@@ -36,7 +36,8 @@ Japanese audio only — other languages are out of scope.
   200-line script and only those three lines are re-synthesized.
 - **Async jobs** — long scripts synthesize in the background; poll with
   `check_job` while `state` is `running` (then `done`, with any failed lines
-  listed, or `cancelled` if the server shut down). At most 128 run at once.
+  listed, `cancelled` if the server shut down, or `failed` if the server hit
+  a bug). At most 128 run at once.
 - **Mastering** — ffmpeg concat with per-line pauses, one-pass loudness
   normalization (-18 LUFS default; configurable), mp3 or m4b with scene
   chapters, and an auto-generated credits file.

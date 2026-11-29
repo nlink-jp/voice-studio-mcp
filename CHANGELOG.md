@@ -39,10 +39,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   failure, `internal_error`, with its stack in the log.
 - A line that took its slot just as the server stopped could still start;
   it is not started.
-- A second SIGINT or SIGTERM while the batches drained could end the process
-  before a spawned engine was stopped, and one during start-up after the
-  engine came up was missed. Both signals are now held from the engine's
-  start to its stop, as they were before the move.
+- A second SIGINT or SIGTERM while the batches drained ended the process
+  before a spawned engine was stopped, and so did one after the engine came
+  up but before serving began — leaving the engine running. Both signals are
+  now held from the engine's start to its stop, as they were before the move.
 - An error with no code came back as plain text, and a result that could
   not be encoded as a JSON-RPC error. Both are `internal_error`.
 
