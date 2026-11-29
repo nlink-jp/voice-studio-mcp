@@ -11,10 +11,12 @@ Wraps **AivisSpeech Engine** (VOICEVOX-compatible HTTP API on
 Six tools: `list_speakers`, `register_dictionary`, `synthesize_script`
 (async job + content-hash cache), `synthesize_line`, `check_job`,
 `master` (ffmpeg concat + loudnorm + mp3/m4b + credits). Fully local;
-no cloud, no credentials. Skeleton ported from `data-toolbox-mcp`.
-Dependencies: `cobra`, `nlink-jp/toml` (strict: an unknown key is an
-error), `nlink-jp/pathguard` and `nlink-jp/mcp` (the MCP protocol, both
-eras; ADR-0016) only (engine and ffmpeg are runtime dependencies).
+no cloud, no credentials. Its first skeleton was ported from
+`data-toolbox-mcp`; none of it is left — the protocol and the tool conventions
+are shared modules now. Dependencies: `cobra`, `nlink-jp/toml` (strict: an
+unknown key is an error), `nlink-jp/pathguard`, `nlink-jp/mcp` (the MCP
+protocol, both eras; ADR-0016) and `nlink-jp/mcptool` (the tool conventions;
+ADR-0017) only (engine and ffmpeg are runtime dependencies).
 
 ## Build & test
 

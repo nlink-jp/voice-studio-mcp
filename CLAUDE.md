@@ -10,7 +10,9 @@ audiobook, podcast, briefing, …). Japanese only (AivisSpeech Engine's voice
 models are Japanese). Wraps AivisSpeech Engine (VOICEVOX-compatible API);
 the agent does the intellectual work (script conversion, casting, direction),
 this server does the mechanical work (synthesis, caching, retakes, mastering).
-Skeleton ported from `data-toolbox-mcp`.
+Its first skeleton was ported from `data-toolbox-mcp`; the MCP protocol and tool
+conventions are now nlink-jp/mcp and nlink-jp/mcptool (ADR-0016, ADR-0017) —
+fix a convention there, not here.
 
 ## Non-negotiable rules
 
