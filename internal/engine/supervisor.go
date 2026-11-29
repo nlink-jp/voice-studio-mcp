@@ -10,6 +10,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/voice-studio-mcp/internal/toolerr"
 )
 
@@ -90,13 +92,13 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	}
 
 	if s.mode != "managed" {
-		return toolerr.Newf(toolerr.CodeEngineUnavailable,
+		return mcptool.Errorf(toolerr.CodeEngineUnavailable,
 			"engine.mode is %q and no engine answers at %s — start it manually or switch to managed mode",
 			s.mode, s.client.BaseURL())
 	}
 
 	if _, err := os.Stat(s.command); err != nil {
-		return toolerr.Newf(toolerr.CodeEngineUnavailable,
+		return mcptool.Errorf(toolerr.CodeEngineUnavailable,
 			"engine command not found: %s (install AivisSpeech or fix engine.command)", s.command).
 			WithDetails(map[string]any{"command": s.command})
 	}
@@ -109,7 +111,7 @@ func (s *Supervisor) Start(ctx context.Context) error {
 		go s.pipeToLog(stdout, "engine.stdout")
 	}
 	if err := cmd.Start(); err != nil {
-		return toolerr.Newf(toolerr.CodeEngineUnavailable, "spawn engine: %v", err)
+		return mcptool.Errorf(toolerr.CodeEngineUnavailable, "spawn engine: %v", err)
 	}
 	s.cmd = cmd
 	s.waitCh = make(chan struct{})
@@ -138,7 +140,7 @@ func (s *Supervisor) Start(ctx context.Context) error {
 		case <-s.waitCh:
 			code := s.exitCode
 			s.cmd = nil
-			return toolerr.Newf(toolerr.CodeEngineUnavailable,
+			return mcptool.Errorf(toolerr.CodeEngineUnavailable,
 				"engine process exited during startup (exit code %d) — see the server log for engine output. "+
 					"If macOS killed it for a code-signature reason (common with the unsigned AivisSpeech bundle), "+
 					"run `voice-studio-mcp doctor --fix`", code).
@@ -147,7 +149,7 @@ func (s *Supervisor) Start(ctx context.Context) error {
 		}
 		if time.Now().After(deadline) {
 			_ = s.Stop(context.Background())
-			return toolerr.Newf(toolerr.CodeEngineUnavailable,
+			return mcptool.Errorf(toolerr.CodeEngineUnavailable,
 				"engine did not become ready within %s", s.startupTimeout).
 				WithDetails(map[string]any{"startup_timeout": s.startupTimeout.String()})
 		}

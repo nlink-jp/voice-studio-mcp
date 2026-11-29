@@ -1,70 +1,67 @@
 package toolerr_test
 
 import (
-	"encoding/json"
-	"errors"
-	"fmt"
-	"strings"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"strconv"
 	"testing"
 
-	"github.com/nlink-jp/voice-studio-mcp/internal/toolerr"
+	"github.com/nlink-jp/mcptool"
 )
 
-func TestErrorString(t *testing.T) {
-	e := toolerr.New(toolerr.CodePathNotAllowed, "outside the workspace")
-	if got := e.Error(); got != "path_not_allowed: outside the workspace" {
-		t.Errorf("got %q", got)
-	}
+// fromMCPTool are the codes this package takes from mcptool by name.
+var fromMCPTool = map[string]string{
+	"CodeInvalidArguments": mcptool.CodeInvalidArguments,
+	"CodeMissingArgument":  mcptool.CodeMissingArgument,
 }
 
-func TestErrorStringWithoutMessage(t *testing.T) {
-	e := toolerr.New(toolerr.CodeJobNotFound, "")
-	if got := e.Error(); got != "job_not_found" {
-		t.Errorf("got %q", got)
-	}
-}
-
-func TestErrorIsByCode(t *testing.T) {
-	sentinel := toolerr.New(toolerr.CodePathNotAllowed, "")
-	actual := toolerr.Newf(toolerr.CodePathNotAllowed, "blocked: %s", "/etc/passwd")
-	if !errors.Is(actual, sentinel) {
-		t.Errorf("errors.Is should match by Code")
-	}
-	other := toolerr.New(toolerr.CodeEngineRequest, "")
-	if errors.Is(actual, other) {
-		t.Errorf("errors.Is should not match a different Code")
-	}
-}
-
-func TestErrorWrappedIs(t *testing.T) {
-	inner := toolerr.New(toolerr.CodeFFmpegFailed, "exit 1")
-	wrapped := fmt.Errorf("master: %w", inner)
-	if !errors.Is(wrapped, toolerr.New(toolerr.CodeFFmpegFailed, "")) {
-		t.Errorf("errors.Is should walk wrapper chain")
-	}
-}
-
-func TestErrorJSONMarshal(t *testing.T) {
-	e := toolerr.New(toolerr.CodeFFmpegFailed, "boom").WithDetails(map[string]any{
-		"exit_code":   1,
-		"stderr_tail": "Invalid data found",
-	})
-	b, err := json.Marshal(e)
+// Every Code* constant has a value of its own and no two share one: a client
+// branches on these strings, and get_usage's error table names them. The
+// values are read from the source, so a code added later is held to it too.
+func TestEveryCodeIsDistinct(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "toolerr.go", nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := string(b)
-	for _, want := range []string{`"code":"ffmpeg_failed"`, `"message":"boom"`, `"exit_code":1`} {
-		if !strings.Contains(s, want) {
-			t.Errorf("marshaled error missing %q: %s", want, s)
+	seen := map[string]string{}
+	for _, d := range file.Decls {
+		g, ok := d.(*ast.GenDecl)
+		if !ok || g.Tok != token.CONST {
+			continue
+		}
+		for _, spec := range g.Specs {
+			vs := spec.(*ast.ValueSpec)
+			for i, n := range vs.Names {
+				if len(n.Name) <= 4 || n.Name[:4] != "Code" {
+					continue
+				}
+				if i >= len(vs.Values) {
+					t.Fatalf("%s has no value of its own", n.Name)
+				}
+				var value string
+				switch v := vs.Values[i].(type) {
+				case *ast.BasicLit:
+					if value, err = strconv.Unquote(v.Value); err != nil {
+						t.Fatalf("%s: %v", n.Name, err)
+					}
+				case *ast.SelectorExpr:
+					s, ok := fromMCPTool[v.Sel.Name]
+					if x, isIdent := v.X.(*ast.Ident); !ok || !isIdent || x.Name != "mcptool" {
+						t.Fatalf("%s takes its value from %v, which this test cannot read", n.Name, v)
+					}
+					value = s
+				default:
+					t.Fatalf("%s: a value this test cannot read", n.Name)
+				}
+				if prev, dup := seen[value]; dup {
+					t.Errorf("%s and %s are both %q", prev, n.Name, value)
+				}
+				seen[value] = n.Name
+			}
 		}
 	}
-}
-
-func TestWithDetailsDoesNotMutate(t *testing.T) {
-	e := toolerr.New(toolerr.CodePathNotAllowed, "x")
-	_ = e.WithDetails(map[string]any{"k": "v"})
-	if e.Details != nil {
-		t.Errorf("WithDetails should not mutate receiver")
+	if len(seen) < 20 {
+		t.Fatalf("read %d codes; the test is watching too little", len(seen))
 	}
 }

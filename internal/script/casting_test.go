@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/voice-studio-mcp/internal/script"
 	"github.com/nlink-jp/voice-studio-mcp/internal/toolerr"
 )
@@ -52,7 +54,7 @@ func TestLoadCastingAndResolve(t *testing.T) {
 		t.Errorf("named style: id=%d err=%v", id, err)
 	}
 
-	sentinel := toolerr.New(toolerr.CodeCastingUnresolved, "")
+	sentinel := mcptool.NewError(toolerr.CodeCastingUnresolved, "")
 	if _, _, err := c.Resolve("誰か", ""); !errors.Is(err, sentinel) {
 		t.Errorf("unknown speaker: %v", err)
 	}
@@ -96,7 +98,7 @@ func TestValidateCollectsAllUnresolved(t *testing.T) {
 		{ID: 4, Speaker: "謎の女", Text: "another unmapped"},
 	}
 	err = c.Validate(lines)
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeCastingUnresolved {
 		t.Fatalf("expected casting_unresolved, got %v", err)
 	}

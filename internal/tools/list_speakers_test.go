@@ -8,13 +8,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nlink-jp/mcptool"
+	"github.com/nlink-jp/mcptool/workdir"
+	"github.com/nlink-jp/pathguard"
+	pgwd "github.com/nlink-jp/pathguard/workdir"
+
 	"github.com/nlink-jp/voice-studio-mcp/internal/config"
 	"github.com/nlink-jp/voice-studio-mcp/internal/engine"
 	"github.com/nlink-jp/voice-studio-mcp/internal/engine/enginetest"
-	"github.com/nlink-jp/voice-studio-mcp/internal/mcpserver"
 	"github.com/nlink-jp/voice-studio-mcp/internal/synth"
-	"github.com/nlink-jp/voice-studio-mcp/internal/transport"
-	"github.com/nlink-jp/voice-studio-mcp/internal/workdir"
 	"github.com/nlink-jp/voice-studio-mcp/internal/workspace"
 )
 
@@ -37,7 +39,7 @@ func newHarness(t *testing.T) *testHarness {
 	cfg := config.Default()
 	root := t.TempDir()
 	client := engine.NewClient(mock.URL(), 5*time.Second)
-	resolver := workdir.NewResolver(t.TempDir())
+	resolver := testResolver(t.TempDir())
 	deps := &Deps{
 		Cfg:    cfg,
 		Client: client,
@@ -46,11 +48,39 @@ func newHarness(t *testing.T) *testHarness {
 			Cfg:           cfg.Synthesis,
 			EngineVersion: "1.1.0-mock",
 		},
-		WS:      workspace.NewManager(resolver.CheckBeneath, resolver.LocalPath),
+		WS:      workspace.NewManager(resolver.CheckBeneath, whyOf(resolver)),
 		WorkDir: resolver,
 		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 	return &testHarness{t: t, deps: deps, mock: mock, root: root}
+}
+
+// server is the production registry over the harness's deps.
+func (h *testHarness) server(t testing.TB) *mcptool.Server {
+	ms, err := mcptool.New(mcptool.Info{Name: "voice-studio-mcp", Version: "test", Instructions: Instructions},
+		mcptool.Options{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Register(ms, h.deps); err != nil {
+		t.Fatal(err)
+	}
+	return ms
+}
+
+// testResolver is the production resolver with serverDir as this server's
+// own directory.
+func testResolver(serverDir string) workdir.Resolver {
+	return workdir.New(pgwd.Options{Protected: []pathguard.Place{pathguard.ServerDir(serverDir, "")},
+		RequiredHint: "Results come back as paths, and a path you cannot open is worth nothing."})
+}
+
+// whyOf is the judgement workspace takes: the reason's sentence alone.
+func whyOf(r workdir.Resolver) func(raw, resolved string) string {
+	return func(raw, resolved string) string {
+		_, why := r.LocalPath(raw, resolved)
+		return why
+	}
 }
 
 // toolsTakingWorkDir are the tools that address a workspace, and therefore
@@ -77,11 +107,7 @@ func (h *testHarness) callTool(name string, args any) (json.RawMessage, bool) {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	cl := openServer(h.t, func(tr *transport.StdioTransport) *mcpserver.Server {
-		srv := mcpserver.New("voice-studio-mcp", "test", tr, slog.New(slog.NewTextHandler(io.Discard, nil)))
-		Register(srv, h.deps)
-		return srv
-	})
+	cl := openServer(h.t, h.server)
 	text, isErr := callText(h.t, cl, name, string(argJSON))
 	return json.RawMessage(text), isErr
 }

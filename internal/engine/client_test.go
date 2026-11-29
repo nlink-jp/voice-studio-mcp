@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/voice-studio-mcp/internal/engine"
 	"github.com/nlink-jp/voice-studio-mcp/internal/engine/enginetest"
 	"github.com/nlink-jp/voice-studio-mcp/internal/toolerr"
@@ -112,7 +114,7 @@ func TestHTTPErrorBecomesEngineRequestFailed(t *testing.T) {
 	c, mock := newClient(t)
 	mock.FailNext("/speakers", 500)
 	_, err := c.Speakers(context.Background())
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeEngineRequest {
 		t.Fatalf("expected engine_request_failed, got %v", err)
 	}
@@ -127,7 +129,7 @@ func TestUnreachableBecomesEngineUnavailable(t *testing.T) {
 	mock.Close() // now nothing is listening
 	c := engine.NewClient(url, 1*time.Second)
 	_, err := c.Version(context.Background())
-	if !errors.Is(err, toolerr.New(toolerr.CodeEngineUnavailable, "")) {
+	if !errors.Is(err, mcptool.NewError(toolerr.CodeEngineUnavailable, "")) {
 		t.Fatalf("expected engine_unavailable, got %v", err)
 	}
 }

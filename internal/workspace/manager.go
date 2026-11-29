@@ -31,6 +31,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/voice-studio-mcp/internal/toolerr"
 )
 
@@ -77,7 +79,7 @@ func (w *Workspace) Fresh() *Workspace {
 // links on the path itself. The refusal names the path only as given.
 func (w *Workspace) judge(rel string) error {
 	if w.floor == nil {
-		return toolerr.New(toolerr.CodePathNotAllowed,
+		return mcptool.NewError(toolerr.CodePathNotAllowed,
 			"this server's read check was not set up (workspace.NewManager)")
 	}
 	abs := w.Path(rel)
@@ -94,7 +96,7 @@ func (w *Workspace) judge(rel string) error {
 		w.mu.Unlock()
 	}
 	if why != "" {
-		return toolerr.Newf(toolerr.CodePathNotAllowed, "%q is refused: %s", rel, why)
+		return mcptool.Errorf(toolerr.CodePathNotAllowed, "%q is refused: %s", rel, why)
 	}
 	return nil
 }
@@ -111,15 +113,15 @@ func (w *Workspace) Path(parts ...string) string {
 // path_not_allowed errors; the enforcement boundary is os.Root.
 func (w *Workspace) ResolveInside(rel string) (string, error) {
 	if rel == "" {
-		return "", toolerr.New(toolerr.CodePathNotAllowed, "path must not be empty")
+		return "", mcptool.NewError(toolerr.CodePathNotAllowed, "path must not be empty")
 	}
 	if filepath.IsAbs(rel) {
-		return "", toolerr.Newf(toolerr.CodePathNotAllowed,
+		return "", mcptool.Errorf(toolerr.CodePathNotAllowed,
 			"path %q must be relative to the workspace root", rel)
 	}
 	cleaned := filepath.Clean(rel)
 	if cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) {
-		return "", toolerr.Newf(toolerr.CodePathNotAllowed,
+		return "", mcptool.Errorf(toolerr.CodePathNotAllowed,
 			"path %q escapes the workspace root", rel)
 	}
 	return cleaned, nil
@@ -129,7 +131,7 @@ func (w *Workspace) ResolveInside(rel string) (string, error) {
 func (w *Workspace) openRoot() (*os.Root, error) {
 	r, err := os.OpenRoot(w.BaseDir)
 	if err != nil {
-		return nil, toolerr.Newf(toolerr.CodeWorkspaceFailed, "open workspace root: %v", err)
+		return nil, mcptool.Errorf(toolerr.CodeWorkspaceFailed, "open workspace root: %v", err)
 	}
 	return r, nil
 }
@@ -142,7 +144,7 @@ func (w *Workspace) rootErr(op, rel string, err error) error {
 	}
 	var pe *fs.PathError
 	if errors.As(err, &pe) && strings.Contains(pe.Err.Error(), "escapes") {
-		return toolerr.Newf(toolerr.CodePathNotAllowed,
+		return mcptool.Errorf(toolerr.CodePathNotAllowed,
 			"%s %q: path escapes the workspace root (symlink?)", op, rel)
 	}
 	// Name the path that was looked at. A root-relative error says only
@@ -154,11 +156,29 @@ func (w *Workspace) rootErr(op, rel string, err error) error {
 	// not the two servers that share a workspace with each other. It stays an
 	// fs.ErrNotExist for errors.Is.
 	if errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("%s %q: not found — looked for %s. Paths are relative to the workspace, "+
+		return &notFoundError{msg: fmt.Sprintf("%s %q: not found — looked for %s. Paths are relative to the workspace, "+
 			"which is <work_dir>/<workspace_id>/: write the file there with your own file tools "+
-			"and pass the name it has inside the workspace: %w", op, rel, w.Path(rel), fs.ErrNotExist)
+			"and pass the name it has inside the workspace", op, rel, w.Path(rel))}
 	}
-	return err
+	// Anything else the kernel says about a workspace file is the workspace
+	// failing, not the server: it reached the client with no code
+	// (internal_error) before.
+	return mcptool.Errorf(toolerr.CodeWorkspaceFailed, "%s %q: %v", op, rel, err)
+}
+
+// notFoundError is a workspace file that is not there: still fs.ErrNotExist
+// for errors.Is, and workspace_failed to a client (mcptool reads it with
+// errors.As), where it had no code.
+type notFoundError struct{ msg string }
+
+func (e *notFoundError) Error() string { return e.msg + ": " + fs.ErrNotExist.Error() }
+func (e *notFoundError) Unwrap() error { return fs.ErrNotExist }
+func (e *notFoundError) As(target any) bool {
+	t, ok := target.(**mcptool.Error)
+	if ok {
+		*t = mcptool.NewError(toolerr.CodeWorkspaceFailed, e.msg)
+	}
+	return ok
 }
 
 // ReadFile reads a workspace-relative file with symlink containment.
@@ -188,7 +208,7 @@ func (w *Workspace) WriteFileAtomic(rel string, data []byte) error {
 			// A path component replaced by a symlink (or file) surfaces as
 			// ErrExist here because os.Root refuses to traverse it.
 			if errors.Is(err, fs.ErrExist) {
-				return toolerr.Newf(toolerr.CodePathNotAllowed,
+				return mcptool.Errorf(toolerr.CodePathNotAllowed,
 					"mkdir %q: a path component is not a real directory (symlink?)", dir)
 			}
 			return w.rootErr("mkdir", dir, err)
@@ -213,7 +233,7 @@ func (w *Workspace) WriteFileAtomic(rel string, data []byte) error {
 func (w *Workspace) PlaceFile(rel, src string) error {
 	in, err := os.Open(src)
 	if err != nil {
-		return toolerr.Newf(toolerr.CodeWorkspaceFailed, "open rendered file: %v", err)
+		return mcptool.Errorf(toolerr.CodeWorkspaceFailed, "open rendered file: %v", err)
 	}
 	defer func() { _ = in.Close() }()
 	r, err := w.openRoot()
@@ -224,7 +244,7 @@ func (w *Workspace) PlaceFile(rel, src string) error {
 	if dir := filepath.Dir(rel); dir != "." {
 		if err := r.MkdirAll(dir, 0o755); err != nil {
 			if errors.Is(err, fs.ErrExist) {
-				return toolerr.Newf(toolerr.CodePathNotAllowed,
+				return mcptool.Errorf(toolerr.CodePathNotAllowed,
 					"mkdir %q: a path component is not a real directory (symlink?)", dir)
 			}
 			return w.rootErr("mkdir", dir, err)
@@ -239,7 +259,7 @@ func (w *Workspace) PlaceFile(rel, src string) error {
 	_, cerr := io.Copy(out, in)
 	if err := errors.Join(cerr, out.Close()); err != nil {
 		_ = r.Remove(tmp)
-		return toolerr.Newf(toolerr.CodeWorkspaceFailed, "write %q: %v", rel, err)
+		return mcptool.Errorf(toolerr.CodeWorkspaceFailed, "write %q: %v", rel, err)
 	}
 	if err := r.Rename(tmp, rel); err != nil {
 		_ = r.Remove(tmp)
@@ -300,7 +320,7 @@ func (w *Workspace) VerifyRegular(rel string) error {
 		return w.rootErr("lstat", rel, err)
 	}
 	if !fi.Mode().IsRegular() {
-		return toolerr.Newf(toolerr.CodePathNotAllowed,
+		return mcptool.Errorf(toolerr.CodePathNotAllowed,
 			"%q is not a regular file (mode %s)", rel, fi.Mode())
 	}
 	return nil
@@ -332,12 +352,12 @@ func NewManager(check func(dir string) error, floor func(raw, resolved string) s
 // assumes it has already run.
 func (m *Manager) EnsureUnder(workDir, id string) (*Workspace, error) {
 	if !filepath.IsAbs(workDir) {
-		return nil, toolerr.Newf(toolerr.CodeWorkDirInvalid,
+		return nil, mcptool.Errorf(toolerr.CodeWorkDirInvalid,
 			"work_dir %q must be an absolute path", workDir)
 	}
 	root := filepath.Clean(workDir)
 	if m == nil || m.check == nil || m.floor == nil {
-		return nil, toolerr.New(toolerr.CodeWorkDirDenied,
+		return nil, mcptool.NewError(toolerr.CodeWorkDirDenied,
 			"this server's workspace check was not set up (workspace.NewManager)")
 	}
 	if err := m.check(filepath.Join(root, id)); err != nil {
@@ -375,25 +395,25 @@ func (m *Manager) ensureUnder(root, id string) (*Workspace, error) {
 func makeWorkspaceDir(workDir, id string) error {
 	root, err := os.OpenRoot(workDir)
 	if err != nil {
-		return toolerr.Newf(toolerr.CodeWorkspaceFailed, "open work_dir: %v", err)
+		return mcptool.Errorf(toolerr.CodeWorkspaceFailed, "open work_dir: %v", err)
 	}
 	defer func() { _ = root.Close() }()
 	// Mkdir, not MkdirAll: the work directory itself is the caller's and must
 	// already exist, so a missing parent is a caller mistake worth hearing
 	// about rather than a tree to conjure up.
 	if err := root.Mkdir(id, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
-		return toolerr.Newf(toolerr.CodeWorkspaceFailed, "create workspace dir: %v", err)
+		return mcptool.Errorf(toolerr.CodeWorkspaceFailed, "create workspace dir: %v", err)
 	}
 	realWorkDir, err := filepath.EvalSymlinks(workDir)
 	if err != nil {
-		return toolerr.Newf(toolerr.CodeWorkspaceFailed, "resolve work_dir: %v", err)
+		return mcptool.Errorf(toolerr.CodeWorkspaceFailed, "resolve work_dir: %v", err)
 	}
 	got, err := filepath.EvalSymlinks(filepath.Join(workDir, id))
 	if err != nil {
-		return toolerr.Newf(toolerr.CodeWorkspaceFailed, "resolve workspace dir: %v", err)
+		return mcptool.Errorf(toolerr.CodeWorkspaceFailed, "resolve workspace dir: %v", err)
 	}
 	if got != filepath.Join(realWorkDir, id) {
-		return toolerr.Newf(toolerr.CodePathNotAllowed,
+		return mcptool.Errorf(toolerr.CodePathNotAllowed,
 			"refused: workspace %q is a link to %s, not a directory under work_dir", id, got)
 	}
 	return nil

@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nlink-jp/voice-studio-mcp/internal/job"
-	"github.com/nlink-jp/voice-studio-mcp/internal/workdir"
 	"github.com/nlink-jp/voice-studio-mcp/internal/workspace"
 )
 
@@ -45,8 +43,8 @@ func TestExistenceIsNotRevealed(t *testing.T) {
 	symlink(t, filepath.Join("sub2", ".env"), filepath.Join(ws, "to_env.jsonl"))
 
 	h := newHarness(t)
-	h.deps.WorkDir = workdir.NewResolver(server)
-	h.deps.WS = workspace.NewManager(h.deps.WorkDir.CheckBeneath, h.deps.WorkDir.LocalPath)
+	h.deps.WorkDir = testResolver(server)
+	h.deps.WS = workspace.NewManager(h.deps.WorkDir.CheckBeneath, whyOf(h.deps.WorkDir))
 	line := map[string]any{"id": 1, "speaker": "narrator", "text": "テスト"}
 	answer := func(tool, key, rel string) string {
 		args := map[string]any{"work_dir": work, "workspace_id": "ws", key: rel}
@@ -117,8 +115,8 @@ func TestMasterDoesNotReadAFloorFileThroughAWav(t *testing.T) {
 	writeFileAt(t, filepath.Join(ws, "ok.jsonl"), `{"id":1,"speaker":"narrator","text":"テスト"}`+"\n")
 
 	h := newHarness(t)
-	h.deps.WorkDir = workdir.NewResolver(filepath.Join(base, "server"))
-	h.deps.WS = workspace.NewManager(h.deps.WorkDir.CheckBeneath, h.deps.WorkDir.LocalPath)
+	h.deps.WorkDir = testResolver(filepath.Join(base, "server"))
+	h.deps.WS = workspace.NewManager(h.deps.WorkDir.CheckBeneath, whyOf(h.deps.WorkDir))
 	h.deps.Runner = &fakeFFmpegRunner{}
 	h.deps.Cfg.Master.FFmpegPath = "/bin/ls" // exists; the fake runner intercepts
 	answer := func() string {
@@ -194,8 +192,8 @@ func TestServerNamedFilesAreJudged(t *testing.T) {
 	writeFileAt(t, filepath.Join(ws, "ok.jsonl"), `{"id":1,"speaker":"narrator","text":"テスト"}`+"\n")
 
 	h := newHarness(t)
-	h.deps.WorkDir = workdir.NewResolver(server)
-	h.deps.WS = workspace.NewManager(h.deps.WorkDir.CheckBeneath, h.deps.WorkDir.LocalPath)
+	h.deps.WorkDir = testResolver(server)
+	h.deps.WS = workspace.NewManager(h.deps.WorkDir.CheckBeneath, whyOf(h.deps.WorkDir))
 	args := func() map[string]any {
 		return map[string]any{"work_dir": work, "workspace_id": "ws", "script_path": "ok.jsonl"}
 	}
@@ -264,9 +262,9 @@ func TestAJobJudgesAfresh(t *testing.T) {
 	writeFileAt(t, filepath.Join(ws, "ok.jsonl"), `{"id":1,"speaker":"narrator","text":"テスト"}`+"\n")
 
 	h := newHarness(t)
-	h.deps.WorkDir = workdir.NewResolver(filepath.Join(base, "server"))
-	h.deps.WS = workspace.NewManager(h.deps.WorkDir.CheckBeneath, h.deps.WorkDir.LocalPath)
-	h.deps.Jobs = job.NewManager(1)
+	h.deps.WorkDir = testResolver(filepath.Join(base, "server"))
+	h.deps.WS = workspace.NewManager(h.deps.WorkDir.CheckBeneath, whyOf(h.deps.WorkDir))
+	h.deps.Jobs = NewJobs(1, nil)
 	args := map[string]any{"work_dir": work, "workspace_id": "ws", "script_path": "ok.jsonl"}
 	if _, jo := h.runScriptJob(args); jo.State != "done" {
 		t.Fatalf("first synthesis: %+v", jo)
@@ -274,7 +272,7 @@ func TestAJobJudgesAfresh(t *testing.T) {
 	wav := filepath.Join(ws, "wav", "1.wav")
 	for _, present := range []bool{true, false} {
 		started, release := make(chan struct{}), make(chan struct{})
-		h.deps.Jobs.Submit(context.Background(), ws, []job.Item{{LineID: 0, Run: func(context.Context) (bool, error) {
+		_, _ = h.deps.Jobs.SubmitBatch(ws, []Item{{LineID: 0, Run: func(context.Context) (bool, error) {
 			close(started)
 			<-release
 			return false, nil

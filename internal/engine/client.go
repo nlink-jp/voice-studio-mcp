@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/voice-studio-mcp/internal/toolerr"
 )
 
@@ -44,7 +46,7 @@ func (c *Client) Version(ctx context.Context) (string, error) {
 	}
 	var v string
 	if err := json.Unmarshal(body, &v); err != nil {
-		return "", toolerr.Newf(toolerr.CodeEngineRequest, "parse /version response: %v", err)
+		return "", mcptool.Errorf(toolerr.CodeEngineRequest, "parse /version response: %v", err)
 	}
 	return v, nil
 }
@@ -57,7 +59,7 @@ func (c *Client) Speakers(ctx context.Context) ([]Speaker, error) {
 	}
 	var out []Speaker
 	if err := json.Unmarshal(body, &out); err != nil {
-		return nil, toolerr.Newf(toolerr.CodeEngineRequest, "parse /speakers response: %v", err)
+		return nil, mcptool.Errorf(toolerr.CodeEngineRequest, "parse /speakers response: %v", err)
 	}
 	return out, nil
 }
@@ -72,7 +74,7 @@ func (c *Client) AivmModels(ctx context.Context) (map[string]AivmModel, error) {
 	}
 	var out map[string]AivmModel
 	if err := json.Unmarshal(body, &out); err != nil {
-		return nil, toolerr.Newf(toolerr.CodeEngineRequest, "parse /aivm_models response: %v", err)
+		return nil, mcptool.Errorf(toolerr.CodeEngineRequest, "parse /aivm_models response: %v", err)
 	}
 	return out, nil
 }
@@ -89,7 +91,7 @@ func (c *Client) AudioQuery(ctx context.Context, text string, styleID int) (Audi
 	}
 	var out AudioQuery
 	if err := json.Unmarshal(body, &out); err != nil {
-		return nil, toolerr.Newf(toolerr.CodeEngineRequest, "parse /audio_query response: %v", err)
+		return nil, mcptool.Errorf(toolerr.CodeEngineRequest, "parse /audio_query response: %v", err)
 	}
 	return out, nil
 }
@@ -100,7 +102,7 @@ func (c *Client) Synthesis(ctx context.Context, query AudioQuery, styleID int) (
 	q.Set("speaker", strconv.Itoa(styleID))
 	payload, err := json.Marshal(query)
 	if err != nil {
-		return nil, toolerr.Newf(toolerr.CodeEngineRequest, "marshal audio query: %v", err)
+		return nil, mcptool.Errorf(toolerr.CodeEngineRequest, "marshal audio query: %v", err)
 	}
 	return c.do(ctx, http.MethodPost, "/synthesis", q, payload)
 }
@@ -125,7 +127,7 @@ func (c *Client) AddUserDictWord(ctx context.Context, w UserDictWord) (string, e
 	}
 	var uuid string
 	if err := json.Unmarshal(body, &uuid); err != nil {
-		return "", toolerr.Newf(toolerr.CodeEngineRequest, "parse /user_dict_word response: %v", err)
+		return "", mcptool.Errorf(toolerr.CodeEngineRequest, "parse /user_dict_word response: %v", err)
 	}
 	return uuid, nil
 }
@@ -143,14 +145,14 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u, rd)
 	if err != nil {
-		return nil, toolerr.Newf(toolerr.CodeEngineRequest, "build request: %v", err)
+		return nil, mcptool.Errorf(toolerr.CodeEngineRequest, "build request: %v", err)
 	}
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, toolerr.Newf(toolerr.CodeEngineUnavailable,
+		return nil, mcptool.Errorf(toolerr.CodeEngineUnavailable,
 			"engine not reachable at %s: %v", c.baseURL, err).WithDetails(map[string]any{
 			"url": u,
 		})
@@ -158,14 +160,14 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, toolerr.Newf(toolerr.CodeEngineRequest, "read response: %v", err)
+		return nil, mcptool.Errorf(toolerr.CodeEngineRequest, "read response: %v", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		head := body
 		if len(head) > errBodyHead {
 			head = head[:errBodyHead]
 		}
-		return nil, toolerr.Newf(toolerr.CodeEngineRequest,
+		return nil, mcptool.Errorf(toolerr.CodeEngineRequest,
 			"engine returned HTTP %d for %s %s", resp.StatusCode, method, path).WithDetails(map[string]any{
 			"status":    resp.StatusCode,
 			"path":      path,

@@ -8,12 +8,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/voice-studio-mcp/internal/engine"
 	"github.com/nlink-jp/voice-studio-mcp/internal/engine/enginetest"
 	"github.com/nlink-jp/voice-studio-mcp/internal/toolerr"
 )
 
-var unavailable = toolerr.New(toolerr.CodeEngineUnavailable, "")
+var unavailable = mcptool.NewError(toolerr.CodeEngineUnavailable, "")
 
 func TestExternalModeAttaches(t *testing.T) {
 	mock := enginetest.New()
@@ -166,7 +168,7 @@ func TestManagedModeDetectsEarlyExit(t *testing.T) {
 	if !errors.Is(err, unavailable) {
 		t.Fatalf("expected engine_unavailable, got %v", err)
 	}
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Details["exit_code"] != 7 {
 		t.Errorf("expected exit_code 7 in details, got %v", te.Details)
 	}

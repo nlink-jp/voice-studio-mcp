@@ -35,7 +35,8 @@ Japanese audio only — other languages are out of scope.
 - **Batch synthesis with a content-hash cache** — edit three lines of a
   200-line script and only those three lines are re-synthesized.
 - **Async jobs** — long scripts synthesize in the background; poll with
-  `check_job`.
+  `check_job` while `state` is `running` (then `done`, with any failed lines
+  listed, or `cancelled` if the server shut down). At most 128 run at once.
 - **Mastering** — ffmpeg concat with per-line pauses, one-pass loudness
   normalization (-18 LUFS default; configurable), mp3 or m4b with scene
   chapters, and an auto-generated credits file.
@@ -49,6 +50,13 @@ Japanese audio only — other languages are out of scope.
   cancels places nothing; requests piped in are all answered before the
   server exits at end of input.
   ([ADR-0016](docs/en/adr/0016-mcp-through-nlink-jp-mcp.md))
+- **The organization's tool conventions** — through
+  [nlink-jp/mcptool](https://github.com/nlink-jp/mcptool): every tool refuses
+  an argument it does not declare (names match exactly, case included), a
+  wrong type, or a required argument left out before it runs, and names the
+  argument in `details.argument` (`missing_argument` when left out,
+  `invalid_arguments` when empty or malformed).
+  ([ADR-0017](docs/en/adr/0017-tool-conventions-through-mcptool.md))
 
 ## Requirements
 

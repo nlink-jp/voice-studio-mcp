@@ -6,6 +6,42 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Changed
+
+- **The MCP tools run on the organization's tool-conventions module,
+  nlink-jp/mcptool** (ADR-0017, organization ADR-031): arguments are decoded
+  before a tool runs, the server is run by mcptool's `serve.Run`, the
+  `synthesize_script` batches by mcptool's job manager (the lines of all
+  batches still share the `[synthesis] concurrency` slots), the work_dir
+  resolver is mcptool's, and the error type is mcptool's. What a client sees:
+  - **Argument errors name the argument** in `details.argument`. A required
+    argument left out (or `null`) is `missing_argument`; an empty `words`
+    is `invalid_arguments` (it was `missing_argument`); an empty `job_id`
+    is `invalid_arguments` (it was `job_not_found`).
+  - An unknown name, a name in another case or a wrong type is worded
+    `unknown argument "…"` / `argument "…" must be …`.
+  - **A batch the server stopped is `cancelled`** (it was `failed`); at
+    most 128 batches are live (`too_many_jobs` beyond).
+  - `<`, `>` and `&` arrive unescaped in results and error texts.
+  - The `work_dir_required` message is unchanged.
+
+### Fixed
+
+- A name in another case was accepted as the declared one.
+- A batch the server stopped was recorded as failed, and there was no limit
+  on live batches.
+- A workspace file that could not be opened or written, or was missing, came
+  back with no code; it is `workspace_failed`.
+- `line_not_found`, `ffmpeg_failed` and `workspace_failed` were returned but
+  missing from the manual's error table.
+- An error with no code came back as plain text, and a result that could
+  not be encoded as a JSON-RPC error. Both are `internal_error`.
+
+### Dependencies
+
+- `github.com/nlink-jp/mcptool` v0.1.6 is added; `github.com/nlink-jp/mcp`
+  becomes v0.4.0 (mcptool requires it).
+
 ## [0.8.0] - 2026-11-28
 
 ### Added

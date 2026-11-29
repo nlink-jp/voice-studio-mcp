@@ -3,8 +3,8 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"github.com/nlink-jp/mcptool"
 
-	"github.com/nlink-jp/voice-studio-mcp/internal/mcpserver"
 	"github.com/nlink-jp/voice-studio-mcp/internal/script"
 	"github.com/nlink-jp/voice-studio-mcp/internal/synth"
 	"github.com/nlink-jp/voice-studio-mcp/internal/workspace"
@@ -29,8 +29,18 @@ var lineSchema = `{
   "additionalProperties": false
 }`
 
-func registerSynthesizeLine(srv *mcpserver.Server, d *Deps) {
-	srv.RegisterTool(mcpserver.Tool{
+// synthesizeLineArgs are the tool's arguments; their names are its schema's.
+type synthesizeLineArgs struct {
+	WorkspaceID string      `json:"workspace_id"`
+	WorkDir     string      `json:"work_dir"`
+	Line        script.Line `json:"line"`
+	CastingPath string      `json:"casting_path"`
+	StyleID     *int        `json:"style_id"`
+	Force       bool        `json:"force"`
+}
+
+func registerSynthesizeLine(ms *mcptool.Server, d *Deps) error {
+	return mcptool.Add(ms, mcptool.Tool{
 		Name: "synthesize_line",
 		Description: "Synthesize one script line to wav/<id>.wav in the workspace (synchronous; for retakes and " +
 			"voice auditioning). Set style_id to bypass the casting table when auditioning voices. " +
@@ -48,39 +58,30 @@ func registerSynthesizeLine(srv *mcpserver.Server, d *Deps) {
   },
   "additionalProperties": false
 }`),
-	}, func(ctx context.Context, args json.RawMessage) (any, error) {
-		var in struct {
-			WorkspaceID string      `json:"workspace_id"`
-			WorkDir     string      `json:"work_dir"`
-			Line        script.Line `json:"line"`
-			CastingPath string      `json:"casting_path"`
-			StyleID     *int        `json:"style_id"`
-			Force       bool        `json:"force"`
-		}
-		if err := unmarshalStrict(args, &in); err != nil {
-			return nil, err
-		}
-		workDir, err := d.WorkDir.Resolve(ctx, in.WorkDir)
-		if err != nil {
-			return nil, err
-		}
-		ws, err := d.WS.EnsureUnder(workDir, in.WorkspaceID)
-		if err != nil {
-			return nil, err
-		}
-		if err := in.Line.Validate(); err != nil {
-			return nil, err
-		}
-		res, err := resolveLine(ws, in.Line, in.CastingPath, in.StyleID)
-		if err != nil {
-			return nil, err
-		}
-		store, err := synth.OpenCacheStore(ws)
-		if err != nil {
-			return nil, err
-		}
-		return d.Synth.SynthesizeLine(ctx, ws, store, in.Line, res, in.Force)
-	})
+	}, d.synthesizeLine)
+}
+
+func (d *Deps) synthesizeLine(ctx context.Context, in synthesizeLineArgs) (any, error) {
+	workDir, err := d.WorkDir.Resolve(ctx, in.WorkDir)
+	if err != nil {
+		return nil, err
+	}
+	ws, err := d.WS.EnsureUnder(workDir, in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if err := in.Line.Validate(); err != nil {
+		return nil, err
+	}
+	res, err := resolveLine(ws, in.Line, in.CastingPath, in.StyleID)
+	if err != nil {
+		return nil, err
+	}
+	store, err := synth.OpenCacheStore(ws)
+	if err != nil {
+		return nil, err
+	}
+	return d.Synth.SynthesizeLine(ctx, ws, store, in.Line, res, in.Force)
 }
 
 // resolveLine maps a line to a style id: an explicit style_id wins (voice

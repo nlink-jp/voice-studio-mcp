@@ -144,7 +144,7 @@ func TestGetUsage(t *testing.T) {
 	if isErr {
 		t.Fatalf("get_usage error: %s", body)
 	}
-	// RawResult returns the markdown directly (not JSON-wrapped).
+	// mcptool.Text returns the markdown directly (not JSON-wrapped).
 	s := string(body)
 	for _, want := range []string{"work_dir", "Production flow", "Error recovery", "casting.toml"} {
 		if !strings.Contains(s, want) {

@@ -7,21 +7,23 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/nlink-jp/mcptool"
+	"github.com/nlink-jp/mcptool/workdir"
+	"github.com/nlink-jp/pathguard"
+	pgwd "github.com/nlink-jp/pathguard/workdir"
+
 	"github.com/nlink-jp/voice-studio-mcp/internal/config"
 	"github.com/nlink-jp/voice-studio-mcp/internal/engine"
-	"github.com/nlink-jp/voice-studio-mcp/internal/job"
-	"github.com/nlink-jp/voice-studio-mcp/internal/mcpserver"
 	"github.com/nlink-jp/voice-studio-mcp/internal/synth"
 	"github.com/nlink-jp/voice-studio-mcp/internal/tools"
-	"github.com/nlink-jp/voice-studio-mcp/internal/workdir"
 	"github.com/nlink-jp/voice-studio-mcp/internal/workspace"
 )
 
 // registerTools wires the MCP tools onto the server. Called after the engine
 // is reachable, so the engine version (part of every cache key) can be read
-// synchronously here. Batch jobs run under jobCtx; the job manager is
-// returned for serve to drain on its way out.
-func registerTools(srv *mcpserver.Server, cfg *config.Config, client *engine.Client, logger *slog.Logger, jobCtx context.Context) *job.Manager {
+// synchronously here. The deps are returned for serve to stop and drain the
+// batch jobs on its way out.
+func registerTools(ms *mcptool.Server, cfg *config.Config, client *engine.Client, logger *slog.Logger) (*tools.Deps, error) {
 	engineVersion := "unknown"
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	if v, err := client.Version(ctx); err == nil {
@@ -32,10 +34,11 @@ func registerTools(srv *mcpserver.Server, cfg *config.Config, client *engine.Cli
 	cancel()
 
 	deps := newToolDeps(cfg, client, engineVersion, logger)
-	deps.JobCtx = jobCtx
-	deps.Jobs = job.NewManager(cfg.Synthesis.Concurrency)
-	tools.Register(srv, deps)
-	return deps.Jobs
+	deps.Jobs = tools.NewJobs(cfg.Synthesis.Concurrency, logger)
+	if err := tools.Register(ms, deps); err != nil {
+		return nil, err
+	}
+	return deps, nil
 }
 
 // newToolDeps assembles what every tool shares. It is the only place
@@ -52,7 +55,11 @@ func newToolDeps(cfg *config.Config, client *engine.Client, engineVersion string
 			Cfg:           cfg.Synthesis,
 			EngineVersion: engineVersion,
 		},
-		WS:      workspace.NewManager(wd.CheckBeneath, wd.LocalPath),
+		// workspace judges a file by the reason's sentence alone.
+		WS: workspace.NewManager(wd.CheckBeneath, func(raw, resolved string) string {
+			_, why := wd.LocalPath(raw, resolved)
+			return why
+		}),
 		WorkDir: wd,
 		Logger:  logger,
 	}
@@ -68,8 +75,16 @@ func newToolDeps(cfg *config.Config, client *engine.Client, engineVersion string
 // rewriting our own configuration as if it were a workspace, on a model's
 // say-so.
 func workDirResolver() workdir.Resolver {
-	return workdir.NewResolver(serverOwnedDirs()...)
+	var protected []pathguard.Place
+	for _, d := range serverOwnedDirs() {
+		protected = append(protected, pathguard.ServerDir(d, ""))
+	}
+	return workdir.New(pgwd.Options{Protected: protected, RequiredHint: workDirRequiredHint})
 }
+
+// workDirRequiredHint is this server's sentence for work_dir_required: why
+// the directory has to be one the caller can read back.
+const workDirRequiredHint = "Results come back as paths, and a path you cannot open is worth nothing."
 
 // serverOwnedDirs lists this server's own config and state directories.
 //

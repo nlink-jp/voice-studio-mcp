@@ -13,6 +13,8 @@ import (
 	"io"
 	"strings"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/voice-studio-mcp/internal/toolerr"
 )
 
@@ -106,7 +108,7 @@ func (l Line) Validate() error {
 		ln.Scene = 1
 	}
 	if msg := validateLine(ln); msg != "" {
-		return toolerr.Newf(toolerr.CodeInvalidScript, "invalid line: %s", msg).
+		return mcptool.Errorf(toolerr.CodeInvalidScript, "invalid line: %s", msg).
 			WithDetails(map[string]any{"line_id": l.ID})
 	}
 	return nil
@@ -136,14 +138,14 @@ func validateLine(ln Line) string {
 
 // InvalidScriptError converts collected line errors into a structured tool
 // error (first MaxReportedErrors entries attached).
-func InvalidScriptError(errs []LineError) *toolerr.Error {
+func InvalidScriptError(errs []LineError) *mcptool.Error {
 	reported := errs
 	truncated := false
 	if len(reported) > MaxReportedErrors {
 		reported = reported[:MaxReportedErrors]
 		truncated = true
 	}
-	return toolerr.Newf(toolerr.CodeInvalidScript,
+	return mcptool.Errorf(toolerr.CodeInvalidScript,
 		"script has %d invalid line(s); fix them and retry", len(errs)).
 		WithDetails(map[string]any{
 			"errors":           reported,

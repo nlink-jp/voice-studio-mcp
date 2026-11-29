@@ -5,8 +5,9 @@ import (
 	"encoding/json"
 	"path/filepath"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/voice-studio-mcp/internal/engine"
-	"github.com/nlink-jp/voice-studio-mcp/internal/mcpserver"
 	"github.com/nlink-jp/voice-studio-mcp/internal/toolerr"
 	"github.com/nlink-jp/voice-studio-mcp/internal/workspace"
 )
@@ -30,8 +31,15 @@ type dictWordIn struct {
 	Priority      *int   `json:"priority,omitempty"`
 }
 
-func registerRegisterDictionary(srv *mcpserver.Server, d *Deps) {
-	srv.RegisterTool(mcpserver.Tool{
+// registerDictionaryArgs are the tool's arguments; their names are its schema's.
+type registerDictionaryArgs struct {
+	WorkspaceID string       `json:"workspace_id"`
+	WorkDir     string       `json:"work_dir"`
+	Words       []dictWordIn `json:"words"`
+}
+
+func registerRegisterDictionary(ms *mcptool.Server, d *Deps) error {
+	return mcptool.Add(ms, mcptool.Tool{
 		Name: "register_dictionary",
 		Description: "Register work-specific pronunciations (proper nouns, coined words) in the engine's user " +
 			"dictionary so they are read correctly during synthesis. Words already registered with identical " +
@@ -62,81 +70,75 @@ func registerRegisterDictionary(srv *mcpserver.Server, d *Deps) {
   },
   "additionalProperties": false
 }`),
-	}, func(ctx context.Context, args json.RawMessage) (any, error) {
-		var in struct {
-			WorkspaceID string       `json:"workspace_id"`
-			WorkDir     string       `json:"work_dir"`
-			Words       []dictWordIn `json:"words"`
-		}
-		if err := unmarshalStrict(args, &in); err != nil {
-			return nil, err
-		}
-		if len(in.Words) == 0 {
-			return nil, toolerr.New(toolerr.CodeMissingArgument, "words must not be empty")
-		}
-		workDir, err := d.WorkDir.Resolve(ctx, in.WorkDir)
-		if err != nil {
-			return nil, err
-		}
-		ws, err := d.WS.EnsureUnder(workDir, in.WorkspaceID)
-		if err != nil {
-			return nil, err
-		}
+	}, d.registerDictionary)
+}
 
-		recordRel := filepath.Join(workspace.DirDict, "words.json")
-		record, err := loadDictRecord(ws, recordRel)
-		if err != nil {
-			return nil, err
-		}
+func (d *Deps) registerDictionary(ctx context.Context, in registerDictionaryArgs) (any, error) {
+	if len(in.Words) == 0 {
+		return nil, mcptool.NewError(toolerr.CodeInvalidArguments, "words must not be empty").With("argument", "words")
+	}
+	workDir, err := d.WorkDir.Resolve(ctx, in.WorkDir)
+	if err != nil {
+		return nil, err
+	}
+	ws, err := d.WS.EnsureUnder(workDir, in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
 
-		registered, skipped := 0, 0
-		var failed []map[string]string
-		for _, w := range in.Words {
-			if w.Surface == "" || w.Pronunciation == "" || w.AccentType == nil {
-				failed = append(failed, map[string]string{
-					"surface": w.Surface, "error": "surface, pronunciation, and accent_type are required",
-				})
-				continue
-			}
-			if prev, ok := record[w.Surface]; ok && sameWord(prev, w) {
-				skipped++
-				continue
-			}
-			uuid, err := d.Client.AddUserDictWord(ctx, engine.UserDictWord{
-				Surface:       w.Surface,
-				Pronunciation: w.Pronunciation,
-				AccentType:    *w.AccentType,
-				WordType:      w.WordType,
-				Priority:      w.Priority,
+	recordRel := filepath.Join(workspace.DirDict, "words.json")
+	record, err := loadDictRecord(ws, recordRel)
+	if err != nil {
+		return nil, err
+	}
+
+	registered, skipped := 0, 0
+	var failed []map[string]string
+	for _, w := range in.Words {
+		if w.Surface == "" || w.Pronunciation == "" || w.AccentType == nil {
+			failed = append(failed, map[string]string{
+				"surface": w.Surface, "error": "surface, pronunciation, and accent_type are required",
 			})
-			if err != nil {
-				failed = append(failed, map[string]string{"surface": w.Surface, "error": err.Error()})
-				continue
-			}
-			record[w.Surface] = dictRecord{
-				Pronunciation: w.Pronunciation,
-				AccentType:    *w.AccentType,
-				WordType:      w.WordType,
-				Priority:      w.Priority,
-				EngineUUID:    uuid,
-			}
-			registered++
+			continue
 		}
+		if prev, ok := record[w.Surface]; ok && sameWord(prev, w) {
+			skipped++
+			continue
+		}
+		uuid, err := d.Client.AddUserDictWord(ctx, engine.UserDictWord{
+			Surface:       w.Surface,
+			Pronunciation: w.Pronunciation,
+			AccentType:    *w.AccentType,
+			WordType:      w.WordType,
+			Priority:      w.Priority,
+		})
+		if err != nil {
+			failed = append(failed, map[string]string{"surface": w.Surface, "error": err.Error()})
+			continue
+		}
+		record[w.Surface] = dictRecord{
+			Pronunciation: w.Pronunciation,
+			AccentType:    *w.AccentType,
+			WordType:      w.WordType,
+			Priority:      w.Priority,
+			EngineUUID:    uuid,
+		}
+		registered++
+	}
 
-		if err := saveDictRecord(ws, recordRel, record); err != nil {
-			return nil, err
-		}
-		out := map[string]any{
-			"workspace_id":    in.WorkspaceID,
-			"registered":      registered,
-			"skipped":         skipped,
-			"dictionary_path": ws.Path(recordRel),
-		}
-		if len(failed) > 0 {
-			out["failed"] = failed
-		}
-		return out, nil
-	})
+	if err := saveDictRecord(ws, recordRel, record); err != nil {
+		return nil, err
+	}
+	out := map[string]any{
+		"workspace_id":    in.WorkspaceID,
+		"registered":      registered,
+		"skipped":         skipped,
+		"dictionary_path": ws.Path(recordRel),
+	}
+	if len(failed) > 0 {
+		out["failed"] = failed
+	}
+	return out, nil
 }
 
 func sameWord(prev dictRecord, w dictWordIn) bool {
@@ -170,7 +172,7 @@ func loadDictRecord(ws *workspace.Workspace, rel string) (map[string]dictRecord,
 func saveDictRecord(ws *workspace.Workspace, rel string, record map[string]dictRecord) error {
 	b, err := json.MarshalIndent(record, "", "  ")
 	if err != nil {
-		return toolerr.Newf(toolerr.CodeWorkspaceFailed, "encode dictionary record: %v", err)
+		return mcptool.Errorf(toolerr.CodeWorkspaceFailed, "encode dictionary record: %v", err)
 	}
 	return ws.WriteFileAtomic(rel, b)
 }

@@ -6,13 +6,25 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/voice-studio-mcp/internal/master"
-	"github.com/nlink-jp/voice-studio-mcp/internal/mcpserver"
 	"github.com/nlink-jp/voice-studio-mcp/internal/toolerr"
 )
 
-func registerMaster(srv *mcpserver.Server, d *Deps) {
-	srv.RegisterTool(mcpserver.Tool{
+// masterArgs are the tool's arguments; their names are its schema's.
+type masterArgs struct {
+	WorkspaceID string `json:"workspace_id"`
+	WorkDir     string `json:"work_dir"`
+	ScriptPath  string `json:"script_path"`
+	CastingPath string `json:"casting_path"`
+	Format      string `json:"format"`
+	OutputName  string `json:"output_name"`
+	Chapters    *bool  `json:"chapters"`
+}
+
+func registerMaster(ms *mcptool.Server, d *Deps) error {
+	return mcptool.Add(ms, mcptool.Tool{
 		Name: "master",
 		Description: "Concatenate the synthesized line WAVs of a script (in script order, inserting each line's " +
 			"pause_after_ms as silence), normalize loudness, and encode to mp3 or m4b (audiobook with scene " +
@@ -32,52 +44,42 @@ func registerMaster(srv *mcpserver.Server, d *Deps) {
   },
   "additionalProperties": false
 }`),
-	}, func(ctx context.Context, args json.RawMessage) (any, error) {
-		in := struct {
-			WorkspaceID string `json:"workspace_id"`
-			WorkDir     string `json:"work_dir"`
-			ScriptPath  string `json:"script_path"`
-			CastingPath string `json:"casting_path"`
-			Format      string `json:"format"`
-			OutputName  string `json:"output_name"`
-			Chapters    *bool  `json:"chapters"`
-		}{}
-		if err := unmarshalStrict(args, &in); err != nil {
-			return nil, err
-		}
-		if in.Format == "" {
-			in.Format = "mp3"
-		}
-		if in.Format != "mp3" && in.Format != "m4b" {
-			return nil, toolerr.Newf(toolerr.CodeInvalidArguments, "format must be mp3 or m4b, got %q", in.Format)
-		}
-		chapters := true
-		if in.Chapters != nil {
-			chapters = *in.Chapters
-		}
-		if in.OutputName != "" && (strings.ContainsAny(in.OutputName, "/\\") || strings.Contains(in.OutputName, "..")) {
-			return nil, toolerr.Newf(toolerr.CodeInvalidArguments, "output_name must be a plain file name, got %q", in.OutputName)
-		}
+	}, d.master)
+}
 
-		workDir, err := d.WorkDir.Resolve(ctx, in.WorkDir)
-		if err != nil {
-			return nil, err
-		}
-		ws, err := d.WS.EnsureUnder(workDir, in.WorkspaceID)
-		if err != nil {
-			return nil, err
-		}
-		lines, casting, err := loadValidatedScript(ws, in.ScriptPath, in.CastingPath)
-		if err != nil {
-			return nil, err
-		}
+func (d *Deps) master(ctx context.Context, in masterArgs) (any, error) {
+	if in.Format == "" {
+		in.Format = "mp3"
+	}
+	if in.Format != "mp3" && in.Format != "m4b" {
+		return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "format must be mp3 or m4b, got %q", in.Format).With("argument", "format")
+	}
+	chapters := true
+	if in.Chapters != nil {
+		chapters = *in.Chapters
+	}
+	if in.OutputName != "" && (strings.ContainsAny(in.OutputName, "/\\") || strings.Contains(in.OutputName, "..")) {
+		return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "output_name must be a plain file name, got %q", in.OutputName).With("argument", "output_name")
+	}
 
-		stem := strings.TrimSuffix(filepath.Base(in.ScriptPath), filepath.Ext(in.ScriptPath))
-		m := &master.Master{Runner: d.Runner, Cfg: d.Cfg.Master}
-		return m.Build(ctx, ws, stem, lines, casting, master.Options{
-			Format:     in.Format,
-			OutputName: in.OutputName,
-			Chapters:   chapters,
-		})
+	workDir, err := d.WorkDir.Resolve(ctx, in.WorkDir)
+	if err != nil {
+		return nil, err
+	}
+	ws, err := d.WS.EnsureUnder(workDir, in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	lines, casting, err := loadValidatedScript(ws, in.ScriptPath, in.CastingPath)
+	if err != nil {
+		return nil, err
+	}
+
+	stem := strings.TrimSuffix(filepath.Base(in.ScriptPath), filepath.Ext(in.ScriptPath))
+	m := &master.Master{Runner: d.Runner, Cfg: d.Cfg.Master}
+	return m.Build(ctx, ws, stem, lines, casting, master.Options{
+		Format:     in.Format,
+		OutputName: in.OutputName,
+		Chapters:   chapters,
 	})
 }

@@ -12,14 +12,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/nlink-jp/mcptool"
+	"github.com/nlink-jp/mcptool/serve"
 	"github.com/spf13/cobra"
 
 	"github.com/nlink-jp/voice-studio-mcp/internal/config"
 	"github.com/nlink-jp/voice-studio-mcp/internal/engine"
 	"github.com/nlink-jp/voice-studio-mcp/internal/logging"
-	"github.com/nlink-jp/voice-studio-mcp/internal/mcpserver"
 	"github.com/nlink-jp/voice-studio-mcp/internal/tools"
-	"github.com/nlink-jp/voice-studio-mcp/internal/transport"
 )
 
 var serveCmd = &cobra.Command{
@@ -43,10 +43,6 @@ func runServe(cmd *cobra.Command, args []string) error {
 		defer logFile.Close()
 	}
 
-	tr := transport.NewStdioTransport(serveStdin, serveStdout)
-	srv := mcpserver.New("voice-studio-mcp", Version, tr, logger)
-	srv.SetInstructions(tools.Instructions)
-
 	client := engine.NewClient(cfg.Engine.URL,
 		time.Duration(cfg.Engine.RequestTimeoutSeconds)*time.Second)
 	sup := engine.NewSupervisor(client, logger, engine.SupervisorOpts{
@@ -57,52 +53,72 @@ func runServe(cmd *cobra.Command, args []string) error {
 		ShutdownTimeout: time.Duration(cfg.Engine.ShutdownTimeoutSeconds) * time.Second,
 	})
 
-	ctx, cancel := notifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer cancel()
-
-	if err := sup.Start(ctx); err != nil {
+	// SIGINT and SIGTERM end the engine's start-up too; once serving, they
+	// are serve.Run's.
+	startCtx, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	err = sup.Start(startCtx)
+	stopSignals()
+	if err != nil {
 		return fmt.Errorf("engine startup: %w", err)
 	}
-	// Reap a spawned engine on exit; attached engines are left running.
+	// Reap a spawned engine on exit; attached engines are left running. The
+	// defer runs after serve.Run has stopped and drained the batch jobs, so
+	// no line is still synthesizing with the engine it stops.
 	defer func() {
 		if err := sup.Stop(context.Background()); err != nil {
 			logger.Warn("engine shutdown", "err", err)
 		}
 	}()
 
-	// Batch jobs run under a ctx of their own beneath the server's, cancelled
-	// and drained once Serve returns — before the deferred sup.Stop stops the
-	// engine they synthesize with (drainJobs).
-	jobCtx, cancelJobs := context.WithCancel(ctx)
-	jobs := registerTools(srv, cfg, client, logger, jobCtx)
-
+	srv, deps, err := newServer(cfg, client, logger)
+	if err != nil {
+		return err
+	}
 	logger.Info("serving MCP over stdio", "version", Version, "engine", cfg.Engine.URL)
-	// Serve returns nil for EOF and for a signal's cancellation.
-	err = srv.Serve(ctx)
-	drainJobs(cancelJobs, jobs, logger)
-	return err
+	// serve.Run returns nil for EOF and for SIGINT/SIGTERM. On its way out it
+	// stops the batch jobs and waits up to jobDrain for the lines in flight to
+	// finish their writes; a client that closed stdin can no longer collect a
+	// result, so EOF stops them as a signal does (ADR-0017).
+	return serve.Run(context.Background(), srv, serveOptions(deps, logger))
 }
 
-// jobDrain bounds how long the server waits, on its way out, for cancelled
-// jobs to finish the lines in flight.
-const jobDrain = 30 * time.Second
+// newServer is the one place the MCP server is built: mcptool's defaults
+// (one call at a time, a queue of 256) are the values this server always ran
+// with (ADR-0016, ADR-0017).
+func newServer(cfg *config.Config, client *engine.Client, logger *slog.Logger) (*mcptool.Server, *tools.Deps, error) {
+	srv, err := mcptool.New(mcptool.Info{Name: "voice-studio-mcp", Version: Version, Instructions: tools.Instructions},
+		mcptool.Options{Logger: logger})
+	if err != nil {
+		return nil, nil, err
+	}
+	deps, err := registerTools(srv, cfg, client, logger)
+	if err != nil {
+		return nil, nil, err
+	}
+	return srv, deps, nil
+}
 
-// drainJobs cancels the batch jobs and waits for them to unwind. A client
-// that closed stdin can no longer collect a job's result, so EOF cancels them
-// as a signal does.
-func drainJobs(cancel context.CancelFunc, jobs interface{ Wait(time.Duration) bool }, logger *slog.Logger) {
-	cancel()
-	if !jobs.Wait(jobDrain) {
-		logger.Warn("cancelled jobs did not finish within the drain bound", "bound", jobDrain)
+// serveOptions are serve.Run's options: the process's streams, the batch
+// jobs as the background work to stop and drain, and the drain bound.
+func serveOptions(deps *tools.Deps, logger *slog.Logger) serve.Options {
+	return serve.Options{
+		Stdin:        serveStdin,
+		Stdout:       serveStdout,
+		Background:   []serve.Background{deps.Jobs},
+		DrainTimeout: jobDrain,
+		Logger:       logger,
 	}
 }
 
-// notifyContext is signal.NotifyContext, and serveStdin and serveStdout the
-// process's streams; tests stand in for them.
+// jobDrain bounds how long the server waits, on its way out, for stopped
+// jobs to finish the lines in flight.
+const jobDrain = 30 * time.Second
+
+// serveStdin and serveStdout are the process's streams; tests stand in for
+// them.
 var (
-	notifyContext           = signal.NotifyContext
-	serveStdin    io.Reader = os.Stdin
-	serveStdout   io.Writer = os.Stdout
+	serveStdin  io.Reader = os.Stdin
+	serveStdout io.Writer = os.Stdout
 )
 
 // resolveConfig loads the explicit config path, or searches the default

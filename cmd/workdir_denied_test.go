@@ -8,9 +8,11 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/nlink-jp/mcptool"
+	"github.com/nlink-jp/mcptool/workdir"
+
 	"github.com/nlink-jp/voice-studio-mcp/internal/config"
 	"github.com/nlink-jp/voice-studio-mcp/internal/toolerr"
-	"github.com/nlink-jp/voice-studio-mcp/internal/workdir"
 )
 
 // The layer these tests observe is the wiring: the Resolver the server hands
@@ -30,7 +32,7 @@ func wantDenied(t *testing.T, r workdir.Resolver, dir string) {
 		t.Fatalf("Validate(%q) accepted the server's own directory; want %s",
 			dir, toolerr.CodeWorkDirDenied)
 	}
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) {
 		t.Fatalf("Validate(%q) = %v, which is not a structured tool error", dir, err)
 	}
@@ -98,7 +100,7 @@ func TestTheWiredWorkspacesRefuseACredentialDirectoryBeneathAWorkDir(t *testing.
 	cfg := filepath.Join(os.Getenv("HOME"), ".config")
 	ws := newToolDeps(config.Default(), nil, "test", slog.New(slog.NewTextHandler(io.Discard, nil))).WS
 	_, err := ws.EnsureUnder(cfg, "gh")
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeWorkDirDenied {
 		t.Errorf("EnsureUnder(~/.config, gh) = %v, want %s", err, toolerr.CodeWorkDirDenied)
 	}

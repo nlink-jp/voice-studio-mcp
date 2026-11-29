@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/voice-studio-mcp/internal/config"
 	"github.com/nlink-jp/voice-studio-mcp/internal/engine"
 	"github.com/nlink-jp/voice-studio-mcp/internal/script"
@@ -96,7 +98,7 @@ func (s *Synthesizer) SynthesizeLine(ctx context.Context, ws *workspace.Workspac
 	}
 	info, err := ParseWAV(wav)
 	if err != nil {
-		return LineResult{}, toolerr.Newf(toolerr.CodeEngineRequest,
+		return LineResult{}, mcptool.Errorf(toolerr.CodeEngineRequest,
 			"engine returned an unreadable WAV for line %d: %v", line.ID, err)
 	}
 
@@ -104,7 +106,7 @@ func (s *Synthesizer) SynthesizeLine(ctx context.Context, ws *workspace.Workspac
 		return LineResult{}, err
 	}
 	if err := store.Put(line.ID, CacheEntry{Hash: hash, DurationSeconds: info.DurationSeconds}); err != nil {
-		return LineResult{}, toolerr.Newf(toolerr.CodeWorkspaceFailed,
+		return LineResult{}, mcptool.Errorf(toolerr.CodeWorkspaceFailed,
 			"update cache index: %v", err)
 	}
 

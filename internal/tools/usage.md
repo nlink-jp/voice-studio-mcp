@@ -50,7 +50,9 @@ master/          final audio + credits (server-written)
    (get user approval for the casting).
 3. `register_dictionary` — proper-noun readings (katakana + accent_type).
 4. `synthesize_script` — validates everything first, then runs async;
-   returns `job_id`. Poll `check_job` until state leaves "running".
+   returns `job_id`. Poll `check_job` until state leaves "running": `done`
+   (failed lines, if any, are listed), or `cancelled` (the server shut down;
+   re-run — cached lines are skipped).
 5. `synthesize_line` — single-line retakes (`force: true` after dictionary
    or direction changes; dictionary updates do NOT invalidate the cache).
 6. `master` — concat + loudness normalization + mp3/m4b (+ scene chapters)
@@ -100,3 +102,11 @@ license_checked = true     # only after a human confirmed the terms
 | work_dir_not_writable | the server cannot write there |
 | work_dir_denied | a system location, your home directory itself, a credential or agent-control location (or where a link directly inside one points), this server's own config directory (`~/.config/voice-studio-mcp`) — under any spelling — or the home directory cannot be determined, for `work_dir` and for the workspace directory `<work_dir>/<workspace_id>` it would use; `details.reason` says which: `system_dir`, `home_dir`, `sensitive_path`, `server_dir`, `home_unknown`, `unconfigured`, `unresolvable_path` |
 | invalid_workspace_id | match [a-zA-Z0-9_-]{1,64} |
+| invalid_arguments | an argument is unknown (names match exactly, case included), of the wrong type, empty or malformed (a `format` other than mp3/m4b, an `output_name` with a path, an empty `words`); details.argument names it — fix it as the message says |
+| missing_argument | a required argument was left out or null; details.argument names it — pass it |
+| line_not_found | the line id is not in the script — check the id |
+| ffmpeg_failed | inspect the message (ffmpeg's error); a bad wav or a full disk → fix it, retry |
+| workspace_failed | a file in the workspace could not be opened, written or created — check that work_dir is still there, writable and has room, then retry |
+| too_many_jobs | 128 synthesize_script jobs are running — wait for some to finish (`check_job`), then submit again |
+| shutting_down | the server is on its way out and takes no new job — retry once it is back |
+| internal_error | the server could not encode a result, or failed in a way nothing classified — report it; the call itself was not at fault |

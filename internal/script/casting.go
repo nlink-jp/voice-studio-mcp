@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/nlink-jp/mcptool"
 	"github.com/nlink-jp/toml"
 
 	"github.com/nlink-jp/voice-studio-mcp/internal/toolerr"
@@ -40,17 +41,17 @@ func ParseCasting(data []byte, path string) (*Casting, error) {
 	_, err := toml.Decode(string(data), &c)
 	var unknown *toml.UnknownKeysError
 	if err != nil && !errors.As(err, &unknown) {
-		return nil, toolerr.Newf(toolerr.CodeCastingUnresolved,
+		return nil, mcptool.Errorf(toolerr.CodeCastingUnresolved,
 			"load casting table %s: %v", path, err)
 	}
 	if unknown != nil {
 		undecoded := unknown.Keys
-		return nil, toolerr.Newf(toolerr.CodeCastingUnresolved,
+		return nil, mcptool.Errorf(toolerr.CodeCastingUnresolved,
 			"casting table %s has unknown keys: %v", path, undecoded)
 	}
 	for name, e := range c.Characters {
 		if e.SpeakerUUID == "" {
-			return nil, toolerr.Newf(toolerr.CodeCastingUnresolved,
+			return nil, mcptool.Errorf(toolerr.CodeCastingUnresolved,
 				"casting entry %q is missing speaker_uuid", name)
 		}
 	}
@@ -61,7 +62,7 @@ func ParseCasting(data []byte, path string) (*Casting, error) {
 func (c *Casting) Resolve(speaker, style string) (int, CastEntry, error) {
 	entry, ok := c.Characters[speaker]
 	if !ok {
-		return 0, CastEntry{}, toolerr.Newf(toolerr.CodeCastingUnresolved,
+		return 0, CastEntry{}, mcptool.Errorf(toolerr.CodeCastingUnresolved,
 			"speaker %q is not in the casting table", speaker)
 	}
 	if style == "" {
@@ -69,7 +70,7 @@ func (c *Casting) Resolve(speaker, style string) (int, CastEntry, error) {
 	}
 	id, ok := entry.Styles[style]
 	if !ok {
-		return 0, CastEntry{}, toolerr.Newf(toolerr.CodeCastingUnresolved,
+		return 0, CastEntry{}, mcptool.Errorf(toolerr.CodeCastingUnresolved,
 			"speaker %q has no style %q in the casting table", speaker, style)
 	}
 	return id, entry, nil
@@ -113,7 +114,7 @@ func (c *Casting) Validate(lines []Line) error {
 		return fmt.Sprint(styles[i]) < fmt.Sprint(styles[j])
 	})
 
-	return toolerr.Newf(toolerr.CodeCastingUnresolved,
+	return mcptool.Errorf(toolerr.CodeCastingUnresolved,
 		"casting table cannot resolve %d speaker(s) and %d style reference(s)",
 		len(speakers), len(styles)).
 		WithDetails(map[string]any{

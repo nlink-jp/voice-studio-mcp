@@ -35,7 +35,8 @@ multi-actor-narration スキルがポッドキャスト・パネル・ニュー�
 - **コンテンツハッシュキャッシュ付き一括合成** — 200行の台本のうち
   3行だけ直した場合、再合成されるのはその3行だけです。
 - **非同期ジョブ** — 長編はバックグラウンドで合成し、`check_job` で
-  進捗を確認します。
+  進捗を確認します。`state` が `running` の間ポーリングし、`done`（失敗した行は一覧に
+  出ます）か `cancelled`（サーバの終了で止まった）で終わります。同時に走るのは 128 までです。
 - **マスタリング** — ffmpeg による行間ポーズ挿入付き連結、1パス
   ラウドネス正規化(既定 -18 LUFS、設定可)、mp3 / m4b(シーン
   チャプター付き)、クレジットファイル自動生成。
@@ -48,6 +49,11 @@ multi-actor-narration スキルがポッドキャスト・パネル・ニュー�
   取り消した `master` は何も置かない。パイプで流し込んだ要求には、入力の
   終わりで終了する前にすべて答える。
   （[ADR-0016](docs/ja/adr/0016-mcp-through-nlink-jp-mcp.ja.md)）
+- **組織のツールの作法** — [nlink-jp/mcptool](https://github.com/nlink-jp/mcptool)
+  に載っています。どのツールも、宣言していない引数（名前は大文字小文字まで一致）、
+  型の誤り、必須の引数の欠けを、走る前に断り、`details.argument` で引数の名前を
+  挙げます（省いたときは `missing_argument`、空や形の誤りは `invalid_arguments`）。
+  （[ADR-0017](docs/ja/adr/0017-tool-conventions-through-mcptool.ja.md)）
 
 ## 動作要件
 

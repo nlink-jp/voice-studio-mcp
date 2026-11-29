@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/voice-studio-mcp/internal/toolerr"
 )
 
@@ -51,7 +53,7 @@ func TestResolveInside(t *testing.T) {
 	}
 
 	bad := []string{"", "../other", "script/../../other", "/etc/passwd"}
-	sentinel := toolerr.New(toolerr.CodePathNotAllowed, "")
+	sentinel := mcptool.NewError(toolerr.CodePathNotAllowed, "")
 	for _, rel := range bad {
 		if _, err := w.ResolveInside(rel); !errors.Is(err, sentinel) {
 			t.Errorf("ResolveInside(%q) should be path_not_allowed, got %v", rel, err)
@@ -127,7 +129,7 @@ func TestSymlinkContainment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sentinel := toolerr.New(toolerr.CodePathNotAllowed, "")
+	sentinel := mcptool.NewError(toolerr.CodePathNotAllowed, "")
 
 	// Symlinked file pointing outside → reads fail with path_not_allowed.
 	if err := os.Symlink(secret, w.Path("script", "link.jsonl")); err != nil {
@@ -303,7 +305,7 @@ func TestEveryReadIsJudgedBeforeItLooks(t *testing.T) {
 			t.Fatal(err)
 		}
 		m := read()
-		if !errors.Is(e, toolerr.New(toolerr.CodePathNotAllowed, "")) || e.Error() != fmt.Sprint(m) {
+		if !errors.Is(e, mcptool.NewError(toolerr.CodePathNotAllowed, "")) || e.Error() != fmt.Sprint(m) {
 			t.Errorf("%s: existing %v, missing %v; want the same path_not_allowed", name, e, m)
 		}
 	}
@@ -315,7 +317,7 @@ func TestEveryReadIsJudgedBeforeItLooks(t *testing.T) {
 			t.Errorf("%s: EnsureUnder succeeded", name)
 		}
 	}
-	if _, err := (&Workspace{ID: "x", BaseDir: w.BaseDir}).ReadFile("script/a.jsonl"); !errors.Is(err, toolerr.New(toolerr.CodePathNotAllowed, "")) {
+	if _, err := (&Workspace{ID: "x", BaseDir: w.BaseDir}).ReadFile("script/a.jsonl"); !errors.Is(err, mcptool.NewError(toolerr.CodePathNotAllowed, "")) {
 		t.Errorf("a Workspace without a floor read: %v", err)
 	}
 }
@@ -379,6 +381,29 @@ func TestPlaceFileReplacesLinksItFinds(t *testing.T) {
 		}
 		if b, _ := os.ReadFile(w.Path(DirMaster, "ep01.mp3")); string(b) != "RENDERED" {
 			t.Errorf("%s planted: destination holds %q", planted, b)
+		}
+	}
+}
+
+// A workspace file the kernel will not give is workspace_failed to a client
+// — it reached the client with no code before — and a missing one is that
+// and still fs.ErrNotExist for errors.Is.
+func TestRootErrorsCarryACode(t *testing.T) {
+	w := &Workspace{}
+	for _, c := range []struct {
+		err      error
+		notExist bool
+	}{
+		{fs.ErrNotExist, true},
+		{fs.ErrPermission, false},
+	} {
+		err := w.rootErr("write", "wav/1.wav", c.err)
+		var te *mcptool.Error
+		if !errors.As(err, &te) || te.Code != "workspace_failed" {
+			t.Errorf("%v: %v is not workspace_failed", c.err, err)
+		}
+		if errors.Is(err, fs.ErrNotExist) != c.notExist {
+			t.Errorf("%v: errors.Is(fs.ErrNotExist) = %v", c.err, !c.notExist)
 		}
 	}
 }

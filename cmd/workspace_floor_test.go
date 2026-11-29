@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/voice-studio-mcp/internal/config"
 	"github.com/nlink-jp/voice-studio-mcp/internal/toolerr"
 )
@@ -36,7 +38,7 @@ func TestTheServersWorkspacesJudgeEveryRead(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := ws.ReadFile(".env"); !errors.Is(err, toolerr.New(toolerr.CodePathNotAllowed, "")) {
+	if _, err := ws.ReadFile(".env"); !errors.Is(err, mcptool.NewError(toolerr.CodePathNotAllowed, "")) {
 		t.Errorf("reading .env through the server's workspace: %v, want path_not_allowed", err)
 	}
 	if _, err := ws.ReadFile("casting.toml"); err != nil {

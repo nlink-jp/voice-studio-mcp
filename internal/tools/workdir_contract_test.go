@@ -1,31 +1,28 @@
 package tools
 
 import (
+	"context"
+
 	"encoding/json"
-	"io"
-	"log/slog"
+	"github.com/nlink-jp/mcp/client"
 	"strings"
 	"testing"
-
-	"github.com/nlink-jp/voice-studio-mcp/internal/mcpserver"
-	"github.com/nlink-jp/voice-studio-mcp/internal/transport"
 )
 
 // registeredTools is what tools/list shows the model.
-func registeredTools(t *testing.T) []mcpserver.Tool {
+func registeredTools(t *testing.T) []client.Tool {
 	t.Helper()
 	h := newHarness(t)
-	srv := mcpserver.New("voice-studio-mcp", "test",
-		transport.NewStdioTransport(strings.NewReader(""), io.Discard),
-		slog.New(slog.NewTextHandler(io.Discard, nil)))
-	Register(srv, h.deps)
-	tools := srv.Tools()
+	list, err := openServer(t, h.server).ListTools(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 	// The floor under every per-tool loop: with no tools registered, each
 	// contract would pass without having examined anything.
-	if len(tools) == 0 {
+	if len(list.Tools) == 0 {
 		t.Fatal("no tools are registered, so every per-tool contract would pass without examining one")
 	}
-	return tools
+	return list.Tools
 }
 
 // The work-directory contract (organization ADR-021, project ADR-0013) is a

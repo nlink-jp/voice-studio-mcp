@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/voice-studio-mcp/internal/config"
 	"github.com/nlink-jp/voice-studio-mcp/internal/script"
 	"github.com/nlink-jp/voice-studio-mcp/internal/synth"
@@ -83,7 +85,7 @@ func privateDir() (string, error) {
 // them (with per-line trailing silences), loudness-normalizes, and encodes.
 func (m *Master) Build(ctx context.Context, ws *workspace.Workspace, scriptStem string, lines []script.Line, casting *script.Casting, opts Options) (Result, error) {
 	if _, err := exec.LookPath(m.Cfg.FFmpegPath); err != nil {
-		return Result{}, toolerr.Newf(toolerr.CodeFFmpegNotFound,
+		return Result{}, mcptool.Errorf(toolerr.CodeFFmpegNotFound,
 			"ffmpeg not found at %q — install it (brew install ffmpeg) or set master.ffmpeg_path", m.Cfg.FFmpegPath)
 	}
 
@@ -102,7 +104,7 @@ func (m *Master) Build(ctx context.Context, ws *workspace.Workspace, scriptStem 
 		}
 		info, err := synth.ParseWAV(b)
 		if err != nil {
-			return Result{}, toolerr.Newf(toolerr.CodeMasterIncomplete,
+			return Result{}, mcptool.Errorf(toolerr.CodeMasterIncomplete,
 				"wav for line %d is unreadable: %v — re-synthesize it with synthesize_line force=true", ln.ID, err)
 		}
 		pause := 0
@@ -112,17 +114,17 @@ func (m *Master) Build(ctx context.Context, ws *workspace.Workspace, scriptStem 
 		pieces = append(pieces, piece{line: ln, wavRel: rel, info: info, pauseMS: pause})
 	}
 	if len(missing) > 0 {
-		return Result{}, toolerr.Newf(toolerr.CodeMasterIncomplete,
+		return Result{}, mcptool.Errorf(toolerr.CodeMasterIncomplete,
 			"%d line(s) have no synthesized WAV — run synthesize_script first", len(missing)).
 			WithDetails(map[string]any{"missing_line_ids": missing})
 	}
 	if len(pieces) == 0 {
-		return Result{}, toolerr.New(toolerr.CodeMasterIncomplete, "script contains no lines")
+		return Result{}, mcptool.NewError(toolerr.CodeMasterIncomplete, "script contains no lines")
 	}
 	rate := pieces[0].info.SampleRate
 	for _, p := range pieces {
 		if p.info.SampleRate != rate {
-			return Result{}, toolerr.Newf(toolerr.CodeMasterIncomplete,
+			return Result{}, mcptool.Errorf(toolerr.CodeMasterIncomplete,
 				"line %d has sample rate %d but line %d has %d — re-run synthesize_script with force=true to unify",
 				p.line.ID, p.info.SampleRate, pieces[0].line.ID, rate)
 		}
@@ -136,12 +138,12 @@ func (m *Master) Build(ctx context.Context, ws *workspace.Workspace, scriptStem 
 	// WAVs from the workspace, each as WAV only.
 	priv, err := privateDir()
 	if err != nil {
-		return Result{}, toolerr.Newf(toolerr.CodeWorkspaceFailed, "make a private master directory: %v", err)
+		return Result{}, mcptool.Errorf(toolerr.CodeWorkspaceFailed, "make a private master directory: %v", err)
 	}
 	defer func() { _ = os.RemoveAll(priv) }()
 	// An older version kept these under master/tmp; clear what it left.
 	if err := ws.RemoveAll(filepath.Join(workspace.DirMaster, "tmp")); err != nil {
-		return Result{}, toolerr.Newf(toolerr.CodeWorkspaceFailed, "clean master tmp: %v", err)
+		return Result{}, mcptool.Errorf(toolerr.CodeWorkspaceFailed, "clean master tmp: %v", err)
 	}
 
 	// 3. One silence WAV per distinct pause duration.
@@ -179,11 +181,11 @@ func (m *Master) Build(ctx context.Context, ws *workspace.Workspace, scriptStem 
 	}
 	list, err := concatList(concatPaths)
 	if err != nil {
-		return Result{}, toolerr.New(toolerr.CodePathNotAllowed, err.Error())
+		return Result{}, mcptool.NewError(toolerr.CodePathNotAllowed, err.Error())
 	}
 	listPath := filepath.Join(priv, "concat.txt")
 	if err := os.WriteFile(listPath, []byte(list), 0o600); err != nil {
-		return Result{}, toolerr.Newf(toolerr.CodeWorkspaceFailed, "write concat list: %v", err)
+		return Result{}, mcptool.Errorf(toolerr.CodeWorkspaceFailed, "write concat list: %v", err)
 	}
 
 	// 5. Chapters from scene boundaries (m4b only).
@@ -194,7 +196,7 @@ func (m *Master) Build(ctx context.Context, ws *workspace.Workspace, scriptStem 
 		chapters = len(chs)
 		metadataPath = filepath.Join(priv, "ffmetadata.txt")
 		if err := os.WriteFile(metadataPath, []byte(ffmetadata(chs)), 0o600); err != nil {
-			return Result{}, toolerr.Newf(toolerr.CodeWorkspaceFailed, "write chapters: %v", err)
+			return Result{}, mcptool.Errorf(toolerr.CodeWorkspaceFailed, "write chapters: %v", err)
 		}
 	}
 
@@ -249,14 +251,14 @@ func (m *Master) Build(ctx context.Context, ws *workspace.Workspace, scriptStem 
 func (m *Master) runFFmpeg(ctx context.Context, args []string) error {
 	_, stderr, code, err := m.Runner.Run(ctx, m.Cfg.FFmpegPath, args)
 	if err != nil && code <= 0 {
-		return toolerr.Newf(toolerr.CodeFFmpegFailed, "ffmpeg did not start: %v", err)
+		return mcptool.Errorf(toolerr.CodeFFmpegFailed, "ffmpeg did not start: %v", err)
 	}
 	if code != 0 {
 		tail := stderr
 		if len(tail) > stderrTailBytes {
 			tail = tail[len(tail)-stderrTailBytes:]
 		}
-		return toolerr.Newf(toolerr.CodeFFmpegFailed, "ffmpeg exited with code %d", code).
+		return mcptool.Errorf(toolerr.CodeFFmpegFailed, "ffmpeg exited with code %d", code).
 			WithDetails(map[string]any{
 				"exit_code":   code,
 				"stderr_tail": string(tail),

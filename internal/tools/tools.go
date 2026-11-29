@@ -5,19 +5,15 @@
 package tools
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
 	"log/slog"
+
+	"github.com/nlink-jp/mcptool"
+	"github.com/nlink-jp/mcptool/workdir"
 
 	"github.com/nlink-jp/voice-studio-mcp/internal/config"
 	"github.com/nlink-jp/voice-studio-mcp/internal/engine"
-	"github.com/nlink-jp/voice-studio-mcp/internal/job"
 	"github.com/nlink-jp/voice-studio-mcp/internal/master"
-	"github.com/nlink-jp/voice-studio-mcp/internal/mcpserver"
 	"github.com/nlink-jp/voice-studio-mcp/internal/synth"
-	"github.com/nlink-jp/voice-studio-mcp/internal/toolerr"
-	"github.com/nlink-jp/voice-studio-mcp/internal/workdir"
 	"github.com/nlink-jp/voice-studio-mcp/internal/workspace"
 )
 
@@ -29,52 +25,36 @@ type Deps struct {
 	WS     *workspace.Manager
 	// WorkDir resolves and validates the per-call work directory: the
 	// argument, then the request's _meta, then an error (organization
-	// ADR-021). Build it with workdir.NewResolver; the zero value refuses
+	// ADR-021). Build it with workdir.New (mcptool); the zero value refuses
 	// every call.
 	WorkDir workdir.Resolver
-	Jobs    *job.Manager
-	// JobCtx is the server-lifetime context batch jobs run under; tying jobs
-	// to the per-request ctx would abort them the moment the tool call
-	// returns.
-	JobCtx context.Context
+	// Jobs runs synthesize_script batches under the job manager's own ctx,
+	// not the call's: a batch outlives the call that started it, and stops
+	// when the server does (serve.Run stops it).
+	Jobs *Jobs
 	// Runner executes ffmpeg for the master tool (fake in tests).
 	Runner master.Runner
 	Logger *slog.Logger
 }
 
 // Register attaches all tools to the MCP server.
-func Register(srv *mcpserver.Server, d *Deps) {
+func Register(ms *mcptool.Server, d *Deps) error {
 	if d.Logger == nil {
 		d.Logger = slog.Default()
 	}
 	if d.Jobs == nil {
-		d.Jobs = job.NewManager(d.Cfg.Synthesis.Concurrency)
-	}
-	if d.JobCtx == nil {
-		d.JobCtx = context.Background()
+		d.Jobs = NewJobs(d.Cfg.Synthesis.Concurrency, d.Logger)
 	}
 	if d.Runner == nil {
 		d.Runner = master.ExecRunner{}
 	}
-	registerGetUsage(srv, d)
-	registerListSpeakers(srv, d)
-	registerRegisterDictionary(srv, d)
-	registerSynthesizeLine(srv, d)
-	registerSynthesizeScript(srv, d)
-	registerCheckJob(srv, d)
-	registerMaster(srv, d)
-}
-
-// unmarshalStrict decodes tool arguments, rejecting unknown fields so agent
-// typos surface as invalid_arguments instead of being silently ignored.
-func unmarshalStrict(args json.RawMessage, into any) error {
-	if len(args) == 0 {
-		args = json.RawMessage("{}")
-	}
-	dec := json.NewDecoder(bytes.NewReader(args))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(into); err != nil {
-		return toolerr.Newf(toolerr.CodeInvalidArguments, "invalid arguments: %v", err)
+	for _, r := range []func(*mcptool.Server, *Deps) error{
+		registerGetUsage, registerListSpeakers, registerRegisterDictionary,
+		registerSynthesizeLine, registerSynthesizeScript, registerCheckJob, registerMaster,
+	} {
+		if err := r(ms, d); err != nil {
+			return err
+		}
 	}
 	return nil
 }

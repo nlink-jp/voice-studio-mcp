@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/voice-studio-mcp/internal/config"
 	"github.com/nlink-jp/voice-studio-mcp/internal/engine/enginetest"
 	"github.com/nlink-jp/voice-studio-mcp/internal/script"
@@ -265,7 +267,7 @@ func TestBuildMissingWavs(t *testing.T) {
 	m := newMaster(&fakeRunner{})
 
 	_, err := m.Build(context.Background(), ws, "ep1", testLines, testCastingTable, Options{Format: "mp3"})
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeMasterIncomplete {
 		t.Fatalf("expected master_incomplete, got %v", err)
 	}
@@ -281,7 +283,7 @@ func TestBuildFFmpegFailureSurfacesStderr(t *testing.T) {
 	m := newMaster(fr)
 
 	_, err := m.Build(context.Background(), ws, "ep1", testLines, testCastingTable, Options{Format: "mp3"})
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeFFmpegFailed {
 		t.Fatalf("expected ffmpeg_failed, got %v", err)
 	}
@@ -296,7 +298,7 @@ func TestBuildFFmpegNotFound(t *testing.T) {
 	m.Cfg.FFmpegPath = "definitely-no-such-ffmpeg"
 
 	_, err := m.Build(context.Background(), ws, "ep1", testLines, testCastingTable, Options{Format: "mp3"})
-	if !errors.Is(err, toolerr.New(toolerr.CodeFFmpegNotFound, "")) {
+	if !errors.Is(err, mcptool.NewError(toolerr.CodeFFmpegNotFound, "")) {
 		t.Fatalf("expected ffmpeg_not_found, got %v", err)
 	}
 }

@@ -3,9 +3,9 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"github.com/nlink-jp/mcptool"
 
 	"github.com/nlink-jp/voice-studio-mcp/internal/engine"
-	"github.com/nlink-jp/voice-studio-mcp/internal/mcpserver"
 )
 
 // LicenseInfo is the usage-terms block attached to each speaker.
@@ -38,60 +38,58 @@ type listSpeakersOut struct {
 	Speakers []speakerOut      `json:"speakers"`
 }
 
-func registerListSpeakers(srv *mcpserver.Server, d *Deps) {
-	srv.RegisterTool(mcpserver.Tool{
+func registerListSpeakers(ms *mcptool.Server, d *Deps) error {
+	return mcptool.AddNoArgs(ms, mcptool.Tool{
 		Name: "list_speakers",
 		Description: "List all installed voice models (speakers) with their styles and usage-terms metadata. " +
 			"Use the returned style ids in the casting table. license.status is \"verified\" (human-reviewed " +
 			"config entry), \"declared\" (license text embedded in the model manifest — run the `licenses` " +
 			"subcommand to review it), or \"unverified\". Only \"verified\" models should be used in published audio.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
-	}, func(ctx context.Context, args json.RawMessage) (any, error) {
-		var in struct{}
-		if err := unmarshalStrict(args, &in); err != nil {
-			return nil, err
+	}, d.listSpeakers)
+}
+
+func (d *Deps) listSpeakers(ctx context.Context) (any, error) {
+	version, err := d.Client.Version(ctx)
+	if err != nil {
+		return nil, err
+	}
+	speakers, err := d.Client.Speakers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	declared := declaredLicenses(ctx, d)
+	out := listSpeakersOut{
+		Engine: map[string]string{
+			"version": version,
+			"url":     d.Client.BaseURL(),
+		},
+		Speakers: make([]speakerOut, 0, len(speakers)),
+	}
+	for _, sp := range speakers {
+		lic := LicenseInfo{Status: "unverified"}
+		if decl, ok := declared[sp.SpeakerUUID]; ok {
+			lic = decl
 		}
-		version, err := d.Client.Version(ctx)
-		if err != nil {
-			return nil, err
-		}
-		speakers, err := d.Client.Speakers(ctx)
-		if err != nil {
-			return nil, err
-		}
-		declared := declaredLicenses(ctx, d)
-		out := listSpeakersOut{
-			Engine: map[string]string{
-				"version": version,
-				"url":     d.Client.BaseURL(),
-			},
-			Speakers: make([]speakerOut, 0, len(speakers)),
-		}
-		for _, sp := range speakers {
-			lic := LicenseInfo{Status: "unverified"}
-			if decl, ok := declared[sp.SpeakerUUID]; ok {
-				lic = decl
+		// A human-reviewed config entry always wins over a declaration.
+		if m := d.Cfg.MetadataFor(sp.SpeakerUUID); m != nil {
+			lic = LicenseInfo{
+				Status:        "verified",
+				Name:          m.License,
+				URL:           m.LicenseURL,
+				Credit:        m.Credit,
+				CommercialUse: m.CommercialUse,
+				Notes:         m.Notes,
 			}
-			// A human-reviewed config entry always wins over a declaration.
-			if m := d.Cfg.MetadataFor(sp.SpeakerUUID); m != nil {
-				lic = LicenseInfo{
-					Status:        "verified",
-					Name:          m.License,
-					URL:           m.LicenseURL,
-					Credit:        m.Credit,
-					CommercialUse: m.CommercialUse,
-					Notes:         m.Notes,
-				}
-			}
-			out.Speakers = append(out.Speakers, speakerOut{
-				Name:        sp.Name,
-				SpeakerUUID: sp.SpeakerUUID,
-				Styles:      sp.Styles,
-				License:     lic,
-			})
 		}
-		return out, nil
-	})
+		out.Speakers = append(out.Speakers, speakerOut{
+			Name:        sp.Name,
+			SpeakerUUID: sp.SpeakerUUID,
+			Styles:      sp.Styles,
+			License:     lic,
+		})
+	}
+	return out, nil
 }
 
 // declaredLicenses joins AIVM manifests to speaker UUIDs. Best-effort: the

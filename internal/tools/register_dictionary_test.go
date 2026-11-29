@@ -108,7 +108,13 @@ func TestRegisterDictionaryEmptyWords(t *testing.T) {
 		"workspace_id": id,
 		"words":        []map[string]any{},
 	})
-	if !isErr || errCode(t, body) != "missing_argument" {
-		t.Errorf("expected missing_argument, got isErr=%v %s", isErr, body)
+	// Present but empty is a bad value (ADR-0017); left out it is mcptool's
+	// missing_argument.
+	if !isErr || string(body) != `{"code":"invalid_arguments","message":"words must not be empty","details":{"argument":"words"}}` {
+		t.Errorf("an empty words: isErr=%v %s", isErr, body)
+	}
+	body, isErr = h.callTool("register_dictionary", map[string]any{"workspace_id": id})
+	if !isErr || string(body) != `{"code":"missing_argument","message":"missing required argument \"words\"","details":{"argument":"words"}}` {
+		t.Errorf("words left out: isErr=%v %s", isErr, body)
 	}
 }

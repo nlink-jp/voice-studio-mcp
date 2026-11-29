@@ -4,8 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
-
-	"github.com/nlink-jp/voice-studio-mcp/internal/mcpserver"
+	"github.com/nlink-jp/mcptool"
 )
 
 // usageMarkdown is the client-neutral operating manual returned by get_usage
@@ -27,20 +26,16 @@ const Instructions = "voice-studio-mcp produces multi-speaker narrated Japanese 
 	"Call the get_usage tool before your first production to learn the workspace model, " +
 	"the script schema, and the recovery table."
 
-func registerGetUsage(srv *mcpserver.Server, d *Deps) {
-	srv.RegisterTool(mcpserver.Tool{
+func registerGetUsage(ms *mcptool.Server, d *Deps) error {
+	return mcptool.AddNoArgs(ms, mcptool.Tool{
 		Name: "get_usage",
 		Description: "Return this server's operating manual (markdown): the work_dir contract and the workspace model, " +
 			"production flow, script JSONL schema, casting table format, and the error recovery table. " +
 			"Call it once before your first production.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
-	}, func(ctx context.Context, args json.RawMessage) (any, error) {
-		var in struct{}
-		if err := unmarshalStrict(args, &in); err != nil {
-			return nil, err
-		}
-		return mcpserver.RawResult{
-			Content: []mcpserver.ContentBlock{{Type: "text", Text: usageMarkdown}},
-		}, nil
-	})
+	}, d.getUsage)
+}
+
+func (d *Deps) getUsage(_ context.Context) (any, error) {
+	return mcptool.Text(usageMarkdown), nil
 }
