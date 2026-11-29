@@ -70,7 +70,7 @@ func TestResolveInside(t *testing.T) {
 	}
 }
 
-// EnsureUnder takes a work directory that internal/workdir has already
+// EnsureUnder takes a work directory that mcptool/workdir has already
 // validated; what it still owns is the workspace id and the refusal to invent
 // the parent (organization ADR-021 §4).
 func TestEnsureUnderValidation(t *testing.T) {
@@ -404,6 +404,12 @@ func TestRootErrorsCarryACode(t *testing.T) {
 		}
 		if errors.Is(err, fs.ErrNotExist) != c.notExist {
 			t.Errorf("%v: errors.Is(fs.ErrNotExist) = %v", c.err, !c.notExist)
+		}
+		if !errors.Is(err, mcptool.NewError(toolerr.CodeWorkspaceFailed, "")) {
+			t.Errorf("%v: errors.Is(workspace_failed) is false for %v", c.err, err)
+		}
+		if errors.Is(err, mcptool.NewError(toolerr.CodePathNotAllowed, "")) {
+			t.Errorf("%v: %v matched path_not_allowed", c.err, err)
 		}
 	}
 }
