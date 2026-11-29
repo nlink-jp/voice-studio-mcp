@@ -3,7 +3,9 @@ package tools
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
+	"runtime/debug"
 	"sort"
 	"sync"
 	"time"
@@ -46,16 +48,37 @@ type Progress struct {
 // slots, as before (ADR-0017).
 type Jobs struct {
 	*job.Manager[Progress]
-	sem chan struct{}
+	sem    chan struct{}
+	logger *slog.Logger
 }
 
 // NewJobs builds the batch manager with concurrency line slots (minimum 1);
-// a batch's panic goes to logger with its stack.
+// a panic — a batch's or a line's — goes to logger with its stack.
 func NewJobs(concurrency int, logger *slog.Logger) *Jobs {
 	if concurrency < 1 {
 		concurrency = 1
 	}
-	return &Jobs{Manager: job.New[Progress](job.Options{Unbounded: true, Logger: logger}), sem: make(chan struct{}, concurrency)}
+	if logger == nil {
+		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	return &Jobs{
+		Manager: job.New[Progress](job.Options{Unbounded: true, Logger: logger}),
+		sem:     make(chan struct{}, concurrency),
+		logger:  logger,
+	}
+}
+
+// runLine runs one line and turns its panic into the line's failure: each
+// line has a goroutine of its own, which mcptool's recover around the batch
+// does not reach, so a panic there would end the process (ADR-0017).
+func (j *Jobs) runLine(ctx context.Context, it Item) (cached bool, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			j.logger.Error("synthesize_script: a line panicked", "line_id", it.LineID, "panic", r, "stack", string(debug.Stack()))
+			cached, err = false, mcptool.Errorf(mcptool.CodeInternal, "the server hit a bug synthesizing this line: panic: %v", r)
+		}
+	}()
+	return it.Run(ctx)
 }
 
 // SubmitBatch starts a batch over items and returns its id at once. A line
@@ -95,17 +118,24 @@ func (j *Jobs) SubmitBatch(outputDir string, items []Item) (string, error) {
 				return nil, ctx.Err()
 			case j.sem <- struct{}{}:
 			}
+			// select picks at random when the stop and a free slot are both
+			// ready: a line that took its slot after the stop is not started.
+			if ctx.Err() != nil {
+				<-j.sem
+				wg.Wait()
+				return nil, ctx.Err()
+			}
 			wg.Add(1)
 			go func(it Item) {
 				defer wg.Done()
 				defer func() { <-j.sem }()
-				cached, err := it.Run(ctx)
+				cached, err := j.runLine(ctx, it)
 				record(it.LineID, cached, err)
 			}(it)
 		}
 		wg.Wait()
 		// A batch the server stopped returns the cancellation, so it is
-		// recorded as cancelled — it returned nil before and read as done.
+		// recorded as cancelled — it was recorded as failed before.
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}

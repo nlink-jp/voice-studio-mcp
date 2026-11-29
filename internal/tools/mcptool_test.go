@@ -109,7 +109,7 @@ func TestCheckJobAnswersEachState(t *testing.T) {
 
 // The lines of every batch share the [synthesis] concurrency slots, as
 // before; a batch the server stops lets its started lines finish and ends
-// cancelled — it returned nil and read as done before.
+// cancelled — it was recorded as failed before.
 func TestBatchesShareTheLineSlotsAndAStoppedBatchIsCancelled(t *testing.T) {
 	jobs := NewJobs(1, nil)
 	var running, peak atomic.Int32
@@ -196,4 +196,85 @@ func TestUsageNamesEveryDeclaredCode(t *testing.T) {
 	if !strings.Contains(usageMarkdown, "| internal_error |") {
 		t.Error("usage.md's recovery table has no row for mcptool's internal_error")
 	}
+}
+
+// A line's panic is that line's failure, internal_error, and the batch goes
+// on: each line has a goroutine of its own, out of mcptool's recover, where
+// a panic ended the process before.
+func TestALinePanicIsThatLinesFailure(t *testing.T) {
+	jobs := NewJobs(2, nil)
+	var nilMap map[string]int
+	id, err := jobs.SubmitBatch("/w", []Item{
+		{LineID: 1, Run: func(context.Context) (bool, error) { nilMap["x"] = 1; return false, nil }},
+		{LineID: 2, Run: func(context.Context) (bool, error) { return true, nil }},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := waitFinished(t, jobs, id)
+	st := statusOf(s)
+	if st.State != "done" || st.Done != 1 || st.Cached != 1 || st.Failed != 1 {
+		t.Fatalf("status = %+v", st)
+	}
+	if f := st.Failures[0]; f.LineID != 1 || f.Code != "internal_error" || !strings.Contains(f.Message, "panic: ") {
+		t.Errorf("failure = %+v", f)
+	}
+}
+
+// A stopped batch's Wait waits for the line still in flight, and a line that
+// was waiting for a slot is never started. (The waiting batch is parked in its
+// select when the stop comes, so it wakes on the stop; the case where the stop
+// and a free slot are both ready as it enters the select — select then picks
+// either — cannot be arranged from outside, and is held by the ctx check right
+// after the slot is taken in SubmitBatch.)
+func TestAStoppedBatchWaitsForItsLineAndStartsNoOther(t *testing.T) {
+	for range 5 {
+		jobs := NewJobs(1, nil)
+		release, started := make(chan struct{}), make(chan struct{})
+		var second atomic.Bool
+		if _, err := jobs.SubmitBatch("/w", []Item{{LineID: 1, Run: func(context.Context) (bool, error) {
+			close(started)
+			<-release // ignores the stop: a write in flight
+			return false, nil
+		}}}); err != nil {
+			t.Fatal(err)
+		}
+		<-started // the one slot is taken before the second batch asks for it
+		b, err := jobs.SubmitBatch("/w", []Item{{LineID: 2, Run: func(context.Context) (bool, error) {
+			second.Store(true)
+			return false, nil
+		}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(5 * time.Millisecond)
+		jobs.Stop()
+		if jobs.Wait(20 * time.Millisecond) {
+			t.Fatal("Wait returned with a line still in flight")
+		}
+		close(release)
+		if !jobs.Wait(5 * time.Second) {
+			t.Fatal("the stopped batches did not unwind")
+		}
+		if second.Load() {
+			t.Fatal("a line waiting for its slot started after the stop")
+		}
+		if s, _ := jobs.Get(b); s.State != job.Cancelled {
+			t.Errorf("waiting batch: %s, want cancelled", s.State)
+		}
+	}
+}
+
+// waitFinished polls a batch until it has finished.
+func waitFinished(t *testing.T, jobs *Jobs, id string) job.Snapshot[Progress] {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if s, ok := jobs.Get(id); ok && !s.FinishedAt.IsZero() {
+			return s
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("batch %s did not finish", id)
+	return job.Snapshot[Progress]{}
 }
