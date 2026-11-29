@@ -52,6 +52,11 @@ v1 targets darwin/arm64 only (PLATFORMS in the Makefile).
   tools register in `internal/tools` (`(*Deps).<tool>`); `cmd/serve.go`'s
   `newServer` builds the server, `serveOptions` hands the batches to
   `serve.Run` as background work, and the engine is stopped after it returns.
+  `holdSignals` keeps SIGINT/SIGTERM caught from the engine's start to its
+  stop — `serve.Run` lets go of them once `Serve` returns, so do not move
+  `sup.Stop` out from under it, or a second signal during the drain leaves a
+  spawned engine running. A line's panic is caught in `Jobs.runLine` (each
+  line has its own goroutine, out of mcptool's recover).
   Tests open the server with mcptool's `tooltest` and the real `Register`. A cancelled
   `master` places nothing.
 - `internal/config/` — sectioned TOML, strict decode (unknown keys fail),

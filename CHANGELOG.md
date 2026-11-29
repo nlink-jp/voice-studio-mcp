@@ -32,8 +32,17 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   on live batches.
 - A workspace file that could not be opened or written, or was missing, came
   back with no code; it is `workspace_failed`.
-- `line_not_found`, `ffmpeg_failed` and `workspace_failed` were returned but
-  missing from the manual's error table.
+- `ffmpeg_failed` and `workspace_failed` were returned but missing from the
+  manual's error table; `line_not_found` was declared and never returned, and
+  is gone.
+- A panic in one line of a batch ended the process; it is that line's
+  failure, `internal_error`, with its stack in the log.
+- A line that took its slot just as the server stopped could still start;
+  it is not started.
+- A second SIGINT or SIGTERM while the batches drained could end the process
+  before a spawned engine was stopped, and one during start-up after the
+  engine came up was missed. Both signals are now held from the engine's
+  start to its stop, as they were before the move.
 - An error with no code came back as plain text, and a result that could
   not be encoded as a JSON-RPC error. Both are `internal_error`.
 
