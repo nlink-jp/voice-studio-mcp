@@ -2,6 +2,9 @@ package cmd
 
 import (
 	"context"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"os"
 	"os/signal"
@@ -142,6 +145,7 @@ func TestTheSignalsAreHeldUntilTheEngineIsStopped(t *testing.T) {
 	err := holdSignals(func(ctx context.Context) error {
 		// serve.Run's own hold, released once Serve returns.
 		inner, release := signal.NotifyContext(ctx, syscall.SIGTERM)
+		defer release() // a failed run must not leave SIGTERM caught for the other tests
 		if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
 			t.Fatal(err)
 		}
@@ -165,4 +169,61 @@ func TestTheSignalsAreHeldUntilTheEngineIsStopped(t *testing.T) {
 	if err != nil || !stopped {
 		t.Errorf("holdSignals = %v, engine stopped %v", err, stopped)
 	}
+}
+
+// runServe stops the engine inside holdSignals: the deferred sup.Stop sits
+// in the function holdSignals runs, so the signals are still held while it
+// reaps a spawned engine. Moved out, a second signal during the drain would
+// end the process first (AGENTS.md).
+func TestTheEngineIsStoppedWithinTheSignalHold(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "serve.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inHold, outside := 0, 0
+	ast.Inspect(file, func(n ast.Node) bool {
+		fn, ok := n.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "runServe" {
+			return true
+		}
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "holdSignals" && len(call.Args) == 1 {
+				if lit, ok := call.Args[0].(*ast.FuncLit); ok {
+					inHold += countSupStopDefers(lit.Body)
+				}
+				return false
+			}
+			return true
+		})
+		outside = countSupStopDefers(fn.Body) - inHold
+		return false
+	})
+	if inHold != 1 || outside != 0 {
+		t.Errorf("deferred sup.Stop: %d inside holdSignals, %d outside; want 1 and 0", inHold, outside)
+	}
+}
+
+// countSupStopDefers counts the defers under n whose body calls sup.Stop.
+func countSupStopDefers(n ast.Node) int {
+	count := 0
+	ast.Inspect(n, func(n ast.Node) bool {
+		d, ok := n.(*ast.DeferStmt)
+		if !ok {
+			return true
+		}
+		ast.Inspect(d, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "Stop" {
+				if x, ok := sel.X.(*ast.Ident); ok && x.Name == "sup" {
+					count++
+				}
+			}
+			return true
+		})
+		return true
+	})
+	return count
 }
