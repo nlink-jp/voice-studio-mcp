@@ -46,12 +46,14 @@ v1 targets darwin/arm64 only (PLATFORMS in the Makefile).
 - `cmd/` — cobra commands: `serve` (default), `doctor`, `version` (also
   reachable as the `--version` flag, which the org homebrew formula tests);
   `tools_registry.go` wires Deps after the engine is up
-- `internal/transport/`, `internal/mcpserver/`, `internal/toolerr/`,
-  `internal/logging/` — MCP skeleton (ported from data-toolbox-mcp). Since
-  ADR-0016 `mcpserver` is a thin layer over nlink-jp/mcp's
-  `server.ToolServer` (both MCP eras) and `transport` only holds
-  stdin/stdout; `internal/jsonrpc` is gone. Tests open the server with the
-  module's `client`; a cancelled `master` places nothing.
+- `internal/toolerr/` (the error codes only) and `internal/logging/`. The MCP
+  conventions are nlink-jp/mcptool's (ADR-0017): `internal/transport`,
+  `internal/mcpserver`, `internal/workdir` and `internal/job` are gone. The
+  tools register in `internal/tools` (`(*Deps).<tool>`); `cmd/serve.go`'s
+  `newServer` builds the server, `serveOptions` hands the batches to
+  `serve.Run` as background work, and the engine is stopped after it returns.
+  Tests open the server with mcptool's `tooltest` and the real `Register`. A cancelled
+  `master` places nothing.
 - `internal/config/` — sectioned TOML, strict decode (unknown keys fail),
   `[[speaker_metadata]]` = hand-maintained model license registry
 - `internal/workspace/` — one work = one workspace under the caller's `work_dir`;
@@ -64,8 +66,10 @@ v1 targets darwin/arm64 only (PLATFORMS in the Makefile).
   table; full-pass validation (all errors collected, max 20 reported)
 - `internal/synth/` — per-line pipeline: AudioQuery → override owned keys →
   Synthesis → `wav/<id>.wav`; SHA256 cache key; WAV header parser
-- `internal/job/` — in-memory async jobs; shared semaphore
-  (`synthesis.concurrency`, default 1); NOT persisted (by design)
+- `internal/tools/jobs.go` — the `synthesize_script` batches on mcptool's
+  `job.Manager[Progress]` (`Unbounded`, at most 128 live); the lines of all
+  batches share `synthesis.concurrency` slots (default 1); `check_job`'s
+  answer is `statusOf`; NOT persisted (by design)
 - `internal/master/` — ffmpeg arg builders (pure functions) + Runner
   interface (fake in tests); silence dedupe, ffmetadata chapters, credits.
   The concat list is ffconcat with `option format_whitelist wav` on every
@@ -148,8 +152,8 @@ v1 targets darwin/arm64 only (PLATFORMS in the Makefile).
   in config and `license_checked` in casting.toml; `master` warns on
   unverified models and generates the credits file.
 - **The path judgement is nlink-jp/pathguard's, not this repository's.**
-  `internal/workdir` only takes `_meta` from the context and carries
-  pathguard's errors onto `toolerr` (ADR-0014). Do not add a location list or a
+  mcptool's `workdir` takes `_meta` and carries pathguard's errors onto the
+  tool error (ADR-0014, ADR-0017). Do not add a location list or a
   name comparison here; a fix to the judgement is a pathguard release and a
   dependency bump.
 - **`workdir.Resolver` is built in exactly one place** — `workDirResolver()`

@@ -33,7 +33,7 @@ ADR-0010 は「サーバーはエージェントが用意した仕事場で働�
 
 - **破壊的。** `workspace_root` を送る呼び出しは新しい名前を告げて拒否される
 - `internal/workdir` は voice-scribe / pcap-analyzer / gem-scribe / image-forge と
-  同一ファイル（移植物）
+  同一ファイル（移植物）*（ADR-0014 で判定は nlink-jp/pathguard に、ADR-0017 でアダプタは nlink-jp/mcptool の `workdir` に移った。`internal/workdir` はもう無い。）*
 - `~/.voice-studio` は使われなくなる（既存の中身はそのまま残る）
 
 ## 参照

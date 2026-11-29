@@ -38,7 +38,7 @@ half of them. **The per-call argument is the only common channel.**
 
 - **Breaking.** A call sending `workspace_root` is refused with the new name.
 - `internal/workdir` is byte-identical to the copies in voice-scribe,
-  pcap-analyzer, gem-scribe and image-forge.
+  pcap-analyzer, gem-scribe and image-forge. *(ADR-0014 moved the judgement to nlink-jp/pathguard and ADR-0017 the adapter to nlink-jp/mcptool's `workdir`; `internal/workdir` is gone.)*
 - `~/.voice-studio` stops being used; anything already there is left alone.
 
 ## References

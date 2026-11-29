@@ -22,7 +22,7 @@ are all dual-era.
 Follow the common policy (nlink-jp/mcp's `docs/en/server-migration.md`, v0.3.0), with these items for this
 repository:
 
-1. **The shape seen from outside stays (policy §2).** `mcpserver.New(name, version, transport, logger)`,
+1. **The shape seen from outside stays (policy §2).** *(Replaced by ADR-0017, 2026-11-29: `internal/mcpserver`, `internal/transport` and `internal/job` are gone; the tools and the batches run on nlink-jp/mcptool, which `serve.Run` stops before the engine is.)* `mcpserver.New(name, version, transport, logger)`,
    `RegisterTool`, `Tools`, `SetInstructions`, `RequestMeta`, `WithRequestMeta`, `RawResult` and `ContentBlock` stay;
    nothing is added. `Serve(ctx)` calls `AddTool` in registration order, then `ToolServer.Serve`. A handler's value
    becomes the same content as before; `req.Meta` goes into the ctx.

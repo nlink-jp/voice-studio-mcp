@@ -20,7 +20,7 @@ ADR-030 §7）は asn-lookup の ADR-0001 にある。Claude Code 2.1.311・gem-
 
 共通の方針（nlink-jp/mcp の `docs/ja/server-migration.ja.md`、v0.3.0）に従う。このリポに当てはまる項目は次のとおり。
 
-1. **外から見える形は変えない（方針 §2）。** `mcpserver.New(name, version, transport, logger)`・`RegisterTool`・
+1. **外から見える形は変えない（方針 §2）。** *（ADR-0017 で置き換えた、2026-11-29: `internal/mcpserver`・`internal/transport`・`internal/job` は消え、ツールと一括のジョブは nlink-jp/mcptool に載る。`serve.Run` がエンジンより先にジョブを止める。）* `mcpserver.New(name, version, transport, logger)`・`RegisterTool`・
    `Tools`・`SetInstructions`・`RequestMeta`・`WithRequestMeta`・`RawResult`・`ContentBlock` を残し、足すものは
    無い。`Serve(ctx)` は、登録順に `AddTool` してから `ToolServer.Serve` を呼ぶ。ハンドラの値は、これまでと同じ形の
    結果に写す。`req.Meta` は ctx に載せる。
