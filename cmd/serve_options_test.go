@@ -73,7 +73,7 @@ func TestTheServerLogsThroughTheRepositorysLogger(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	// An engine that is not there: the version lookup fails fast and the
 	// server is built all the same.
-	srv, _, err := newServer(config.Default(), engine.NewClient("http://127.0.0.1:1", time.Second), logger)
+	srv, _, err := newServer(context.Background(), config.Default(), engine.NewClient("http://127.0.0.1:1", time.Second), logger)
 	if err != nil {
 		t.Fatal(err)
 	}

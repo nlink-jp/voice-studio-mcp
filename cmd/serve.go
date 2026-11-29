@@ -53,45 +53,58 @@ func runServe(cmd *cobra.Command, args []string) error {
 		ShutdownTimeout: time.Duration(cfg.Engine.ShutdownTimeoutSeconds) * time.Second,
 	})
 
-	// SIGINT and SIGTERM end the engine's start-up too; once serving, they
-	// are serve.Run's.
-	startCtx, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	err = sup.Start(startCtx)
-	stopSignals()
-	if err != nil {
-		return fmt.Errorf("engine startup: %w", err)
-	}
-	// Reap a spawned engine on exit; attached engines are left running. The
-	// defer runs after serve.Run has stopped and drained the batch jobs, so
-	// no line is still synthesizing with the engine it stops.
-	defer func() {
-		if err := sup.Stop(context.Background()); err != nil {
-			logger.Warn("engine shutdown", "err", err)
+	return holdSignals(func(ctx context.Context) error {
+		if err := sup.Start(ctx); err != nil {
+			return fmt.Errorf("engine startup: %w", err)
 		}
-	}()
+		// Reap a spawned engine on exit; attached engines are left running.
+		// The defer runs after serve.Run has stopped the batch jobs and
+		// waited up to jobDrain for the lines in flight; a line still
+		// running past that bound fails when the engine goes.
+		defer func() {
+			if err := sup.Stop(context.Background()); err != nil {
+				logger.Warn("engine shutdown", "err", err)
+			}
+		}()
 
-	srv, deps, err := newServer(cfg, client, logger)
-	if err != nil {
-		return err
-	}
-	logger.Info("serving MCP over stdio", "version", Version, "engine", cfg.Engine.URL)
-	// serve.Run returns nil for EOF and for SIGINT/SIGTERM. On its way out it
-	// stops the batch jobs and waits up to jobDrain for the lines in flight to
-	// finish their writes; a client that closed stdin can no longer collect a
-	// result, so EOF stops them as a signal does (ADR-0017).
-	return serve.Run(context.Background(), srv, serveOptions(deps, logger))
+		srv, deps, err := newServer(ctx, cfg, client, logger)
+		if err != nil {
+			return err
+		}
+		logger.Info("serving MCP over stdio", "version", Version, "engine", cfg.Engine.URL)
+		// serve.Run returns nil for EOF and for SIGINT/SIGTERM. On its way
+		// out it stops the batch jobs and waits up to jobDrain for the lines
+		// in flight to finish their writes; a client that closed stdin can no
+		// longer collect a result, so EOF stops them as a signal does
+		// (ADR-0017).
+		return serve.Run(ctx, srv, serveOptions(deps, logger))
+	})
 }
 
-// newServer is the one place the MCP server is built: mcptool's defaults
+// holdSignals runs fn under a ctx that SIGINT or SIGTERM cancels, and keeps
+// the two signals caught until fn returns. The first one ends the engine's
+// start-up, the engine-version read or the serving — whichever is under
+// way; any later one is absorbed, so a second Ctrl+C or SIGTERM during the
+// drain cannot end the process before fn's deferred sup.Stop has reaped a
+// spawned engine. serve.Run releases its own hold on the signals once Serve
+// returns; this one outlives it (ADR-0017).
+func holdSignals(fn func(ctx context.Context) error) error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	return fn(ctx)
+}
+
+// newServer is the one place the MCP server is built; ctx bounds the
+// engine-version read. mcptool's defaults
 // (one call at a time, a queue of 256) are the values this server always ran
 // with (ADR-0016, ADR-0017).
-func newServer(cfg *config.Config, client *engine.Client, logger *slog.Logger) (*mcptool.Server, *tools.Deps, error) {
+func newServer(ctx context.Context, cfg *config.Config, client *engine.Client, logger *slog.Logger) (*mcptool.Server, *tools.Deps, error) {
 	srv, err := mcptool.New(mcptool.Info{Name: "voice-studio-mcp", Version: Version, Instructions: tools.Instructions},
 		mcptool.Options{Logger: logger})
 	if err != nil {
 		return nil, nil, err
 	}
-	deps, err := registerTools(srv, cfg, client, logger)
+	deps, err := registerTools(ctx, srv, cfg, client, logger)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"syscall"
@@ -128,5 +129,40 @@ func TestServeStopsAndDrainsTheJobs(t *testing.T) {
 	}
 	if o.DrainTimeout != 30*time.Second || jobDrain != 30*time.Second {
 		t.Errorf("drain bound %v", o.DrainTimeout)
+	}
+}
+
+// SIGINT and SIGTERM stay caught from the engine's start to its stop: the
+// first ends what is under way through the ctx, and a second after serve.Run
+// has let go of its own hold — during the drain — is absorbed rather than
+// ending the process before a spawned engine is stopped. A failure here kills
+// the test binary, which go test reports as a failure.
+func TestTheSignalsAreHeldUntilTheEngineIsStopped(t *testing.T) {
+	stopped := false
+	err := holdSignals(func(ctx context.Context) error {
+		// serve.Run's own hold, released once Serve returns.
+		inner, release := signal.NotifyContext(ctx, syscall.SIGTERM)
+		if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-inner.Done():
+		case <-time.After(5 * time.Second):
+			t.Fatal("the first signal did not end the serving")
+		}
+		release()
+		if ctx.Err() == nil {
+			t.Error("the first signal did not cancel the outer ctx")
+		}
+		// The drain: a second signal arrives before the engine is stopped.
+		if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(200 * time.Millisecond)
+		stopped = true // sup.Stop
+		return nil
+	})
+	if err != nil || !stopped {
+		t.Errorf("holdSignals = %v, engine stopped %v", err, stopped)
 	}
 }

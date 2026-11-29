@@ -21,11 +21,11 @@ import (
 
 // registerTools wires the MCP tools onto the server. Called after the engine
 // is reachable, so the engine version (part of every cache key) can be read
-// synchronously here. The deps are returned for serve to stop and drain the
-// batch jobs on its way out.
-func registerTools(ms *mcptool.Server, cfg *config.Config, client *engine.Client, logger *slog.Logger) (*tools.Deps, error) {
+// synchronously here, within 5 s or until ctx (the signals) ends it. The deps
+// are returned for serve to stop and drain the batch jobs on its way out.
+func registerTools(ctx context.Context, ms *mcptool.Server, cfg *config.Config, client *engine.Client, logger *slog.Logger) (*tools.Deps, error) {
 	engineVersion := "unknown"
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	if v, err := client.Version(ctx); err == nil {
 		engineVersion = v
 	} else {
