@@ -3,12 +3,14 @@ package tools
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"runtime/debug"
 	"sort"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nlink-jp/mcptool"
 	"github.com/nlink-jp/mcptool/job"
@@ -68,6 +70,22 @@ func NewJobs(concurrency int, logger *slog.Logger) *Jobs {
 	}
 }
 
+// maxPanicBytes bounds a panic's value in a line's failure, as mcptool bounds
+// a batch's: up to 20 failures ride on every check_job answer.
+const maxPanicBytes = 128
+
+// clipPanic cuts s to maxPanicBytes on a rune boundary.
+func clipPanic(s string) string {
+	if len(s) <= maxPanicBytes {
+		return s
+	}
+	cut := maxPanicBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
+}
+
 // runLine runs one line and turns its panic into the line's failure: each
 // line has a goroutine of its own, which mcptool's recover around the batch
 // does not reach, so a panic there would end the process (ADR-0017).
@@ -75,7 +93,7 @@ func (j *Jobs) runLine(ctx context.Context, it Item) (cached bool, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			j.logger.Error("synthesize_script: a line panicked", "line_id", it.LineID, "panic", r, "stack", string(debug.Stack()))
-			cached, err = false, mcptool.Errorf(mcptool.CodeInternal, "the server hit a bug synthesizing this line: panic: %v", r)
+			cached, err = false, mcptool.Errorf(mcptool.CodeInternal, "the server hit a bug synthesizing this line: panic: %s", clipPanic(fmt.Sprint(r)))
 		}
 	}()
 	return it.Run(ctx)

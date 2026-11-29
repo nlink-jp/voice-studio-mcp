@@ -1,13 +1,16 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"log/slog"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -202,10 +205,10 @@ func TestUsageNamesEveryDeclaredCode(t *testing.T) {
 // on: each line has a goroutine of its own, out of mcptool's recover, where
 // a panic ended the process before.
 func TestALinePanicIsThatLinesFailure(t *testing.T) {
-	jobs := NewJobs(2, nil)
-	var nilMap map[string]int
+	var log syncBuffer
+	jobs := NewJobs(2, slog.New(slog.NewTextHandler(&log, nil)))
 	id, err := jobs.SubmitBatch("/w", []Item{
-		{LineID: 1, Run: func(context.Context) (bool, error) { nilMap["x"] = 1; return false, nil }},
+		{LineID: 1, Run: func(context.Context) (bool, error) { panic(strings.Repeat("x", 1000)) }},
 		{LineID: 2, Run: func(context.Context) (bool, error) { return true, nil }},
 	})
 	if err != nil {
@@ -216,9 +219,30 @@ func TestALinePanicIsThatLinesFailure(t *testing.T) {
 	if st.State != "done" || st.Done != 1 || st.Cached != 1 || st.Failed != 1 {
 		t.Fatalf("status = %+v", st)
 	}
-	if f := st.Failures[0]; f.LineID != 1 || f.Code != "internal_error" || !strings.Contains(f.Message, "panic: ") {
-		t.Errorf("failure = %+v", f)
+	if f := st.Failures[0]; f.LineID != 1 || f.Code != "internal_error" || !strings.Contains(f.Message, "panic: ") || len(f.Message) > 300 {
+		t.Errorf("failure = %+v (%d bytes)", f, len(f.Message))
 	}
+	if out := log.String(); !strings.Contains(out, "a line panicked") || !strings.Contains(out, "stack=") {
+		t.Errorf("the panic's stack is not in the log: %s", out)
+	}
+}
+
+// syncBuffer is a bytes.Buffer a logger may write from several goroutines.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
 }
 
 // A stopped batch's Wait waits for the line still in flight, and a line that
