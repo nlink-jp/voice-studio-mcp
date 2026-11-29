@@ -21,7 +21,7 @@ AivisSpeech Engine で音声化し、ffmpeg で多話者の**日本語**ナレ�
 │  ・演技指定         │   │  tools ── synth ── engine │──► AivisSpeech Engine
 │  ・規約確認(人間と) │   │    │       │        client│    (HTTP 127.0.0.1:10101,
 └────────────────────┘   │    │     cache             │     子プロセス管理)
-        │ ファイルで受け渡し │  job    workspace        │
+        │ ファイルで受け渡し │  jobs   workspace        │
         ▼                 │  master ────────────────►│──► ffmpeg
   <workspace>/script/     └──────────────────────────┘
   <workspace>/casting.toml
@@ -44,18 +44,20 @@ workspace_id の正規表現検証+パス封じ込め+削除時の直下チェ�
 
 ```
 cmd (cobra: serve/doctor/version)
- └─ tools ──► workspace, engine, script, synth, job, master, toolerr, config
+ ├─ serve ──► nlink-jp/mcptool (mcptool.New / serve.Run), tools, engine(起動と停止)
+ └─ tools ──► workspace, engine, script, synth, master, toolerr, config
+              jobs  ──► mcptool/job(一括の合成。行は [synthesis] concurrency 個の枠を共有)
               synth ──► engine, script, workspace
-              job   ──► toolerr のみ(Run クロージャで synth を注入)
               master──► script, synth(WAV解析), workspace
-mcpserver ──► nlink-jp/mcp, transport, toolerr   (プロトコル層はドメインを知らない)
 ```
 
-- 外部 Go 依存は `cobra`・`nlink-jp/toml`(厳格: 未知のキーはエラー)・`nlink-jp/pathguard`・`nlink-jp/mcp`(MCP のプロトコル、新旧両方の時代。ADR-0016)のみ。エンジンと ffmpeg は
+- 外部 Go 依存は `cobra`・`nlink-jp/toml`(厳格: 未知のキーはエラー)・`nlink-jp/pathguard`・`nlink-jp/mcp`(MCP のプロトコル、新旧両方の時代。ADR-0016)・`nlink-jp/mcptool`(ツールの作法。ADR-0017)のみ。エンジンと ffmpeg は
   **ランタイム依存**(コード依存にしない)。
-- 骨格(transport/mcpserver/toolerr/logging/e2e ハーネス)は
-  data-toolbox-mcp から移植した組織共通パターン。ADR-0016 からは、
-  プロトコルそのものは nlink-jp/mcp が受け持つ。
+- 最初の骨格は data-toolbox-mcp から写したが、もう残っていない。ツールの登録・引数の
+  読み取り・誤り・起動・ジョブの管理・work_dir の取り次ぎは nlink-jp/mcptool(ADR-0017)、
+  プロトコルは nlink-jp/mcp(ADR-0016)が受け持つ。`toolerr` にはコードの定数だけが残る。
+- SIGINT・SIGTERM は、エンジンの起動から停止まで `holdSignals` が受け続ける
+  (`serve.Run` は `Serve` が戻るとシグナルを手放すため。ADR-0017)。
 
 ## 3. データフロー
 
@@ -75,7 +77,7 @@ wav/<id>.wav (temp+rename) + cache/index.json 更新(行ごとatomic)
 
 enqueue 前バリデーションを同期で完走させるのが要点: エージェントは
 「投げたら 30 分後に半分失敗」ではなく「投げる前に全問題を一括で知る」。
-ジョブ実行は server-lifetime context + 共有セマフォ(ADR-0005)。
+ジョブは `mcptool/job` のジョブの管理の ctx の下で走り、行は全ジョブで `[synthesis] concurrency` 個の枠を共有する(ADR-0005、ADR-0017)。
 
 ### 3.2 master
 

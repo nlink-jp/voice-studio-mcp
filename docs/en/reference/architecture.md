@@ -22,7 +22,7 @@ the engine's voice models are Japanese.)
 │  · direction        │  │  tools ── synth ── engine │──► AivisSpeech Engine
 │  · license review   │  │    │       │        client│    (HTTP 127.0.0.1:10101,
 └────────────────────┘   │    │     cache             │     managed child process)
-        │ handoff via files│  job    workspace        │
+        │ handoff via files│  jobs   workspace        │
         ▼                 │  master ────────────────►│──► ffmpeg
   <workspace>/script/     └──────────────────────────┘
   <workspace>/casting.toml
@@ -46,20 +46,24 @@ on deletion.
 
 ```
 cmd (cobra: serve/doctor/version)
- └─ tools ──► workspace, engine, script, synth, job, master, toolerr, config
+ ├─ serve ──► nlink-jp/mcptool (mcptool.New / serve.Run), tools, engine (start and stop)
+ └─ tools ──► workspace, engine, script, synth, master, toolerr, config
+              jobs  ──► mcptool/job (batch synthesis; lines share [synthesis] concurrency slots)
               synth ──► engine, script, workspace
-              job   ──► toolerr only (synthesis injected as Run closures)
               master──► script, synth (WAV parsing), workspace
-mcpserver ──► nlink-jp/mcp, transport, toolerr   (the protocol layer knows no domain)
 ```
 
 - External Go dependencies: `cobra`, `nlink-jp/toml` (strict: an unknown
-  key is an error), `nlink-jp/pathguard` and `nlink-jp/mcp` (the MCP
-  protocol, both eras; ADR-0016) only. The engine
+  key is an error), `nlink-jp/pathguard`, `nlink-jp/mcp` (the MCP
+  protocol, both eras; ADR-0016) and `nlink-jp/mcptool` (the tool
+  conventions; ADR-0017) only. The engine
   and ffmpeg are **runtime** dependencies, never code dependencies.
-- The skeleton (transport/mcpserver/toolerr/logging/e2e harness) is the
-  org-standard pattern ported from data-toolbox-mcp; since ADR-0016 the
-  protocol itself is nlink-jp/mcp's.
+- The first skeleton was ported from data-toolbox-mcp; none of it is left.
+  Tool registration, argument decoding, errors, serving, job management and
+  the work_dir adapter are nlink-jp/mcptool's (ADR-0017), the protocol is
+  nlink-jp/mcp's (ADR-0016), and `toolerr` keeps only the code constants.
+- SIGINT and SIGTERM are held by `holdSignals` from the engine's start to its
+  stop (`serve.Run` releases them once `Serve` returns; ADR-0017).
 
 ## 3. Data flow
 
@@ -80,7 +84,8 @@ wav/<id>.wav (temp+rename) + cache/index.json updated atomically per line
 The key property is that validation completes synchronously before
 enqueueing: the agent learns about every problem up front instead of
 discovering half-failed output thirty minutes later. Jobs run under the
-server-lifetime context with a shared semaphore (ADR-0005).
+context of `mcptool/job`'s job manager, and the lines of every job share
+`[synthesis] concurrency` slots (ADR-0005, ADR-0017).
 
 ### 3.2 master
 
