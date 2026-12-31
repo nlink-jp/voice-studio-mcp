@@ -61,7 +61,7 @@ multi-actor-narration スキルがポッドキャスト・パネル・ニュー�
 - macOS(Apple Silicon、v1対象)
 - [AivisSpeech](https://aivis-project.com/) インストール済み(エンジン同梱)
 - `ffmpeg`(`master` ツールのみ使用): `brew install ffmpeg`
-- Go 1.25+(ソースからビルドする場合のみ)
+- Go 1.27.5+(ソースからビルドする場合のみ)
 
 ## クイックスタート
 

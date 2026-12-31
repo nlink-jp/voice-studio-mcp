@@ -65,7 +65,7 @@ Japanese audio only — other languages are out of scope.
 - macOS on Apple Silicon (v1 target)
 - [AivisSpeech](https://aivis-project.com/) installed (bundles the engine)
 - `ffmpeg` in PATH (only for the `master` tool): `brew install ffmpeg`
-- Go 1.25+ (only when building from source)
+- Go 1.27.5+ (only when building from source)
 
 ## Quick start
 
