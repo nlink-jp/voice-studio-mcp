@@ -6,6 +6,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-31
+
 ### Fixed
 
 - Release archives no longer contain the absolute paths of the machine that built
@@ -639,6 +641,7 @@ No change to the binary's behaviour — a packaging / build-config release.
   (audiobook range) after listening feedback; configurable via
   `master.loudnorm_i`.
 
+[0.9.1]: https://github.com/nlink-jp/voice-studio-mcp/releases/tag/v0.9.1
 [0.9.0]: https://github.com/nlink-jp/voice-studio-mcp/releases/tag/v0.9.0
 [0.8.0]: https://github.com/nlink-jp/voice-studio-mcp/releases/tag/v0.8.0
 [0.7.0]: https://github.com/nlink-jp/voice-studio-mcp/releases/tag/v0.7.0
